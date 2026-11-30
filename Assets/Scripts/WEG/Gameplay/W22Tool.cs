@@ -15,7 +15,7 @@ namespace WEG.W22
         public bool canTighten;
         public Transform tip;
         [Tooltip("Distância máxima (m) entre a ponta da ferramenta e a cabeça do parafuso.")]
-        public float reach = 0.045f;
+        public float reach = 0.06f;
         [Tooltip("Direção do bit no espaço da ferramenta.")]
         public Vector3 bitAxis = Vector3.up;
         [Tooltip("Ângulo máximo (graus) entre o bit e o eixo do parafuso.")]
@@ -30,6 +30,9 @@ namespace WEG.W22
         [System.NonSerialized] public bool warned;
 
         public Vector3 TipWorld => tip != null ? tip.position : transform.position;
+        /// <summary>Base do bit (mandril): a distância ao parafuso é medida ao longo de todo o bit.</summary>
+        public Vector3 BitBase => spinner != null ? spinner.position : TipWorld;
+        [System.NonSerialized] public bool tightening;
         public Vector3 BitDirection => transform.TransformDirection(bitAxis).normalized;
         public bool IsActive => active;
 
@@ -65,8 +68,9 @@ namespace WEG.W22
 
         void Update()
         {
-            if (active && spinner != null) spinner.Rotate(Vector3.up, spinSpeed * Time.deltaTime, Space.Self);
+            tightening = false;
             if (active && manager != null && grab.isSelected) manager.TickTool(this, Time.deltaTime);
+            if (active && spinner != null) spinner.Rotate(Vector3.up, spinSpeed * (tightening ? 1f : 0.5f) * Time.deltaTime, Space.Self);
         }
     }
 }

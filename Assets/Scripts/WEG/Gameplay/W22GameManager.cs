@@ -674,7 +674,7 @@ namespace WEG.W22
                 CountPlaceError();
                 Feedback(W22PartState.WrongPlace, interactor);
                 StartCoroutine(FlashWrong(p));
-                ui.Toast("Peça virada: alinhe com o eixo do motor e solte de novo.", 2.5f);
+                ui.Toast("Peça virada: gire até a prévia ficar verde e solte de novo.", 2.5f);
                 Reevaluate();
                 return;
             }
@@ -727,9 +727,9 @@ namespace WEG.W22
                 float d = Vector3.Distance(center, t.ExpectedCenter(p));
                 if (d > t.radius) continue;
                 if (t.partId == p.partId && d < dMatch) { dMatch = d; bestMatch = t; }
-                if (d < dAny) { dAny = d; bestAny = t; }
             }
-            return bestMatch ?? bestAny;
+            // Só encaixa no lugar daquela peça (nunca de longe nem no lugar de outra).
+            return bestMatch;
         }
 
         /// <summary>Alvos válidos agora: silhuetas (organização) e pontos do motor do pedido atual.</summary>
@@ -787,6 +787,13 @@ namespace WEG.W22
         {
             yield return new WaitForSeconds(seconds);
             a?.Invoke();
+        }
+
+        static float DistanceToSegment(Vector3 p, Vector3 a, Vector3 b)
+        {
+            var ab = b - a;
+            float t = ab.sqrMagnitude > 1e-8f ? Mathf.Clamp01(Vector3.Dot(p - a, ab) / ab.sqrMagnitude) : 0f;
+            return Vector3.Distance(p, a + ab * t);
         }
 
         // ================================================================ botão VOLTAR
@@ -884,7 +891,7 @@ namespace WEG.W22
             {
                 var p = t.occupant;
                 if (p == null || !t.requiresTightening || p.tight) continue;
-                float d = Vector3.Distance(tip, p.transform.position + p.transform.up * 0.003f);
+                float d = DistanceToSegment(p.transform.position + p.transform.up * 0.004f, tool.BitBase, tip);
                 if (d < best) { best = d; screw = p; }
             }
             if (screw == null) return;
@@ -901,12 +908,7 @@ namespace WEG.W22
                 if (!tool.warned) { tool.warned = true; Play(errClip); if (holder != null) holder.SendHapticImpulse(0.6f, 0.15f); }
                 return;
             }
-            if (!tool.AlignedWith(screw.current.transform.up))
-            {
-                // Lado certo: o bit precisa entrar pela cabeça do parafuso, alinhado com ele.
-                if (!tool.warned) { tool.warned = true; Play(errClip); if (holder != null) holder.SendHapticImpulse(0.4f, 0.1f); ui.Toast("Alinhe a parafusadeira com o parafuso (bit de frente para a cabeça).", 2.5f); }
-                return;
-            }
+            tool.tightening = true;
 
             // Um aperto fixa o grupo todo (os 4 parafusos da tampa, por exemplo), girando juntos.
             var group = screw.current.screwGroup;
@@ -984,6 +986,7 @@ namespace WEG.W22
         void UpdateGhosts()
         {
             if (!snapPreview || config.ghostMaterial == null) return;
+            if (ghostBlock == null) ghostBlock = new MaterialPropertyBlock();
             foreach (var g in ghosts.Values) if (g != null) g.SetActive(false);
             bool org = CurrentPhase == Phase.Organization;
             if (!org && !Assembling) return;
@@ -1001,9 +1004,17 @@ namespace WEG.W22
                 if (ghost == null) continue;
                 t.SnapPose(p, out var pos, out var rot);
                 ghost.transform.SetPositionAndRotation(pos, rot);
+                bool sideOk = !t.assembly || t.OrientationOk(p.transform.rotation, config.orientationTolerance);
+                ghostBlock.SetColor(BaseColorId, sideOk ? GhostOk : GhostWrong);
+                foreach (var r in ghost.GetComponentsInChildren<MeshRenderer>()) r.SetPropertyBlock(ghostBlock);
                 ghost.SetActive(true);
             }
         }
+
+        static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+        static readonly Color GhostOk = new Color(0.35f, 1f, 0.5f, 0.38f);
+        static readonly Color GhostWrong = new Color(1f, 0.55f, 0.15f, 0.38f);
+        MaterialPropertyBlock ghostBlock;
 
         GameObject GhostOf(W22Part p)
         {

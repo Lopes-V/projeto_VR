@@ -85,7 +85,10 @@ namespace WEG.W22.EditorTools
                     rb.sleepThreshold = 0.01f;
                     var grab = GetOrAdd<XRGrabInteractable>(child.gameObject);
                     // Mão física: a peça segurada colide com bancada e caixa e pode ser arremessada.
-                    grab.movementType = XRBaseInteractable.MovementType.VelocityTracking;
+                    // Segue a mão exatamente (sem atraso e sem tremer ao encostar); na mão a peça não colide.
+                    grab.movementType = XRBaseInteractable.MovementType.Instantaneous;
+                    // Pegou pelo raio: a peça vem para a mão (não fica pendurada longe, torta na direção do raio).
+                    grab.farAttachMode = UnityEngine.XR.Interaction.Toolkit.Attachment.InteractableFarAttachMode.Near;
                     grab.throwOnDetach = true;
                     grab.useDynamicAttach = true;
                     grab.retainTransformParent = true;
@@ -172,7 +175,7 @@ namespace WEG.W22.EditorTools
                     go.transform.SetParent(targetsRoot, false);
                     go.transform.localPosition = m.localPosition;
                     go.transform.localRotation = m.localRotation;
-                    var tgt = AddTarget(go, id, rule, id == "P12" ? config.smallPartSnapRadius : id == "P01" ? 0.30f : config.snapRadius);
+                    var tgt = AddTarget(go, id, rule, id == "P12" ? config.smallPartSnapRadius : id == "P01" ? 0.10f : config.snapRadius);
                     if (id == "P12")
                     {
                         // Parafusos aparecem sozinhos quando a peça que fixam é encaixada; um aperto fixa o grupo.
@@ -431,7 +434,7 @@ namespace WEG.W22.EditorTools
 
         static W22GameConfig EnsureConfig()
         {
-            const int CurrentDataVersion = 5;
+            const int CurrentDataVersion = 6;
             var cfg = AssetDatabase.LoadAssetAtPath<W22GameConfig>(ConfigPath);
             if (cfg != null)
             {
@@ -454,8 +457,9 @@ namespace WEG.W22.EditorTools
             cfg.tightenTime = 1.2f;
             cfg.snapAnimTime = 0.15f;
             // Peças colidem com o motor: o encaixe começa encostando a peça no lugar (raio maior) e a anima para dentro.
-            cfg.snapRadius = 0.15f;
-            cfg.smallPartSnapRadius = 0.05f;
+            // A peça na mão atravessa tudo e é colocada no lugar guiada pela prévia: encaixe só de perto.
+            cfg.snapRadius = 0.07f;
+            cfg.smallPartSnapRadius = 0.045f;
             cfg.tightenTime = 1.0f;
 
             // Linha de produção [PROJ]: pedidos didáticos do W22 132M 4 polos.
@@ -487,7 +491,7 @@ namespace WEG.W22.EditorTools
             cfg.excellentGradeMin = 9f;
             cfg.respawnBelowY = 0.12f;
             cfg.respawnDelay = 2.5f;
-            const string Tighten = " Os parafusos já vêm posicionados: encoste a parafusadeira alinhada em qualquer um deles e segure o gatilho para apertar todos.";
+            const string Tighten = " Os parafusos já vêm posicionados: encoste a ponta da parafusadeira em qualquer um deles e segure o gatilho para apertar todos.";
             cfg.steps = new[]
             {
                 Step(1, "Preparação do rotor", "Encaixar os dois rolamentos nas posições do eixo.",

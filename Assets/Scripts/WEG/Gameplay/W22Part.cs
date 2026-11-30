@@ -74,9 +74,16 @@ namespace WEG.W22
 
         public void Bind(W22GameManager m) => manager = m;
 
+        /// <summary>Na mão a peça não colide com nada (não trava, não treme, não empurra); solta, volta a colidir.</summary>
+        public void SetHeldPhysics(bool held)
+        {
+            foreach (var c in Colliders) if (c != null) c.isTrigger = held;
+        }
+
         void OnGrabbed(SelectEnterEventArgs args)
         {
             StopSnap();
+            SetHeldPhysics(true);
             // Segunda mão no rotor: não é um novo "pegar".
             if (Grab != null && Grab.interactorsSelecting.Count > 1) return;
             if (Grab != null) Grab.throwOnDetach = true; // solta com a velocidade da mão
@@ -88,6 +95,7 @@ namespace WEG.W22
             if (args.isCanceled) return;
             // Ainda segura pela outra mão: só soltou uma delas.
             if (Grab != null && Grab.isSelected) return;
+            SetHeldPhysics(false);
             if (manager != null) manager.OnPartReleased(this, args.interactorObject);
         }
 
