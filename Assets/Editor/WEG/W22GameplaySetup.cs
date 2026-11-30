@@ -111,6 +111,9 @@ namespace WEG.W22.EditorTools
                         var tool = GetOrAdd<W22Tool>(child.gameObject);
                         tool.canTighten = def.canTighten;
                         tool.tip = child.Find("Ponta");
+                        tool.spinner = child.Find("Mandril");
+                        var gripT = child.Find("Pegada");
+                        if (gripT != null) grab.attachTransform = gripT;
                     }
                 }
             }
@@ -169,7 +172,7 @@ namespace WEG.W22.EditorTools
                     go.transform.SetParent(targetsRoot, false);
                     go.transform.localPosition = m.localPosition;
                     go.transform.localRotation = m.localRotation;
-                    var tgt = AddTarget(go, id, rule, id == "P12" ? config.smallPartSnapRadius : config.snapRadius);
+                    var tgt = AddTarget(go, id, rule, id == "P12" ? config.smallPartSnapRadius : id == "P01" ? 0.30f : config.snapRadius);
                     if (id == "P12")
                     {
                         // Parafusos aparecem sozinhos quando a peça que fixam é encaixada; um aperto fixa o grupo.
@@ -244,16 +247,18 @@ namespace WEG.W22.EditorTools
                 var kit = lineGo.transform.Find("Modelos_Kit");
                 mgr.kitTemplates = kit;
 
-                var cap = lineGo.transform.Find("Console_Estacao/Tampo/Botao_Enviar");
-                if (cap != null)
+                foreach (var bname in new[] { "Botao_Enviar", "Botao_Voltar" })
                 {
+                    var cap = lineGo.transform.Find("Console_Estacao/Tampo/" + bname);
+                    if (cap == null) continue;
                     var inter = GetOrAdd<XRSimpleInteractable>(cap.gameObject);
                     inter.interactionLayers = 1;
                     GetOrAdd<XRPokeFilter>(cap.gameObject);
                     var btn = GetOrAdd<W22DispatchButton>(cap.gameObject);
                     btn.manager = mgr;
                     btn.capRenderer = cap.GetComponent<Renderer>();
-                    mgr.dispatchButton = btn;
+                    btn.undo = bname == "Botao_Voltar";
+                    if (!btn.undo) mgr.dispatchButton = btn;
                 }
                 // Modelos do kit ficam desligados: o gerenciador faz cópias para cada pedido.
                 if (kit != null) kit.gameObject.SetActive(false);
@@ -426,7 +431,7 @@ namespace WEG.W22.EditorTools
 
         static W22GameConfig EnsureConfig()
         {
-            const int CurrentDataVersion = 4;
+            const int CurrentDataVersion = 5;
             var cfg = AssetDatabase.LoadAssetAtPath<W22GameConfig>(ConfigPath);
             if (cfg != null)
             {
@@ -447,7 +452,11 @@ namespace WEG.W22.EditorTools
             cfg.dataVersion = CurrentDataVersion;
             cfg.orientationTolerance = 25f;
             cfg.tightenTime = 1.2f;
-            cfg.snapAnimTime = 0.12f;
+            cfg.snapAnimTime = 0.15f;
+            // Peças colidem com o motor: o encaixe começa encostando a peça no lugar (raio maior) e a anima para dentro.
+            cfg.snapRadius = 0.15f;
+            cfg.smallPartSnapRadius = 0.05f;
+            cfg.tightenTime = 1.0f;
 
             // Linha de produção [PROJ]: pedidos didáticos do W22 132M 4 polos.
             // Azul RAL 5009 = padrão W22 [WEG]; cinza RAL 7035 = pintura especial a pedido do cliente (sRGB aproximado).
@@ -478,7 +487,7 @@ namespace WEG.W22.EditorTools
             cfg.excellentGradeMin = 9f;
             cfg.respawnBelowY = 0.12f;
             cfg.respawnDelay = 2.5f;
-            const string Tighten = " Os parafusos já vêm posicionados: encoste a chave 13 mm ou o torquímetro em qualquer um deles e segure o gatilho para apertar todos.";
+            const string Tighten = " Os parafusos já vêm posicionados: encoste a parafusadeira alinhada em qualquer um deles e segure o gatilho para apertar todos.";
             cfg.steps = new[]
             {
                 Step(1, "Preparação do rotor", "Encaixar os dois rolamentos nas posições do eixo.",
@@ -508,7 +517,7 @@ namespace WEG.W22.EditorTools
                 if (s.step >= 3 && s.step <= 6)
                 {
                     s.action += Tighten;
-                    s.parts += "\n• Ferramenta: chave combinada 13 mm ou torquímetro";
+                    s.parts += "\n• Ferramenta: parafusadeira com soquete 13 mm";
                 }
             if (create) AssetDatabase.CreateAsset(cfg, ConfigPath);
             else EditorUtility.SetDirty(cfg);

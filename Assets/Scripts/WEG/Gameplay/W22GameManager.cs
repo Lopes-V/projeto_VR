@@ -62,6 +62,7 @@ namespace WEG.W22
         }
 
         readonly List<Run> runs = new List<Run>();
+        readonly List<W22Part> undoStack = new List<W22Part>();
         Run run;
 
         readonly List<W22SnapTarget> orgTargets = new List<W22SnapTarget>();
@@ -150,7 +151,7 @@ namespace WEG.W22
             ui.Build(cam != null ? cam.transform : null);
             ui.ShowPanel("Montagem do Motor WEG W22", null,
                 "<b>1. Organize a oficina:</b> pendure cada ferramenta (sobre o armário vermelho) na sua silhueta do painel e coloque cada peça do motor (caixa amarela e bandeja de parafusos) na sua silhueta da bancada (os parafusos não: eles vêm prontos na montagem).\n\n" +
-                "<b>2. Linha de produção:</b> monte o motor na estação da esteira, atrás de você. Gire a mesa pelas manoplas amarelas. Os parafusos aparecem ao encaixar cada peça: encoste a <b>chave 13 mm</b> ou o <b>torquímetro</b> num deles e segure o gatilho para apertar todos. Depois aperte <b>ENVIAR MOTOR</b>. A inspeção dá a nota e o próximo pedido chega pela esteira.\n" +
+                "<b>2. Linha de produção:</b> monte o motor na estação da esteira, atrás de você, encostando cada peça no lugar <b>do lado certo</b> e soltando. Gire a mesa pelas manoplas amarelas. Os parafusos aparecem ao encaixar cada peça: encoste a <b>parafusadeira</b> alinhada num deles e segure o gatilho para apertar todos. Errou? Aperte <b>VOLTAR</b> no console. No fim, aperte <b>ENVIAR MOTOR</b>.\n" +
                 "<color=#3BE65A>verde</color> correto · <color=#FFD21A>amarela</color> fora de ordem · <color=#F2261A>vermelha</color> errado · <color=#33BFFF>azul</color> falta apertar\n\n" +
                 "Grip: pegar (rotor: dá para usar as duas mãos). Gatilho: ferramenta. Analógico para a frente: teleporte.",
                 "Iniciar", BeginOrganization);
@@ -248,6 +249,7 @@ namespace WEG.W22
             CurrentStep = 1;
             stepCompleting = false;
             r.startTime = elapsed;
+            undoStack.Clear();
             if (r.turntable != null) r.turntable.SetInteractable(true);
             if (dispatchButton != null) dispatchButton.SetReady(false);
             CacheTargets();
@@ -629,7 +631,6 @@ namespace WEG.W22
                 CurrentPhase = Phase.Assembly;
                 if (dispatchButton != null) dispatchButton.SetReady(false);
             }
-            SetAssemblyIgnore(p, true);
             p.Body.interpolation = RigidbodyInterpolation.Interpolate; // movimento suave na mão
             if (p.current != null) p.current.occupant = null;
             p.current = null;
@@ -652,7 +653,6 @@ namespace WEG.W22
                 var park = FindTarget(p, orgTargets);
                 if (park != null && park.partId == p.partId)
                 {
-                    SetAssemblyIgnore(p, false);
                     p.AttachTo(park, config.snapAnimTime);
                     p.SetState(W22PartState.None);
                     Reevaluate();
@@ -661,7 +661,6 @@ namespace WEG.W22
             }
             if (target == null)
             {
-                SetAssemblyIgnore(p, false);
                 p.Detach(true);
                 p.SetState(W22PartState.None);
                 Reevaluate();
@@ -671,7 +670,6 @@ namespace WEG.W22
             // Posição correta inclui a orientação: peça virada errado não encaixa (borda vermelha).
             if (target.assembly && target.partId == p.partId && !target.OrientationOk(p.transform.rotation, config.orientationTolerance))
             {
-                SetAssemblyIgnore(p, false);
                 p.Detach(true);
                 CountPlaceError();
                 Feedback(W22PartState.WrongPlace, interactor);
@@ -682,15 +680,12 @@ namespace WEG.W22
             }
 
             p.AttachTo(target, config.snapAnimTime);
-            if (target.assembly && target.partId == p.partId) SpawnScrewsFor(p);
-            if (!target.assembly) SetAssemblyIgnore(p, false);
-            else
+            if (target.assembly)
             {
-                // Peça segurada na outra mão também passa a ignorar a que acabou de ser montada.
-                foreach (var other in W22Part.All)
-                    if (other != p && other.IsHeld)
-                        foreach (var oc in other.Colliders)
-                            foreach (var c in p.Colliders) Physics.IgnoreCollision(oc, c, true);
+                // Peça montada fica travada no motor: sai só pelo botão VOLTAR (sem "explosão" ao puxá-la de dentro da carcaça).
+                if (p.Grab != null) p.Grab.enabled = false;
+                if (target.partId == p.partId) SpawnScrewsFor(p);
+                undoStack.Add(p);
             }
             // Rotor colocado na carcaça passa a ser o rotor deste pedido (os rolamentos e a chaveta vão nele).
             if (target.assembly && p.partId == "P01" && target.transform.IsChildOf(run.station))
@@ -700,7 +695,11 @@ namespace WEG.W22
             }
             var state = Evaluate(target);
             // Penalidade uma vez por tentativa de encaixe (seção 7).
-            if (state == W22PartState.WrongPlace) CountPlaceError();
+            if (state == W22PartState.WrongPlace)
+            {
+                CountPlaceError();
+                if (target.assembly) ui.Toast("Peça no lugar errado: aperte VOLTAR no console para tirá-la.", 3f);
+            }
             else if (state == W22PartState.WrongOrder) { orderErrors++; if (run != null) run.orderErrors++; }
             Feedback(state, interactor);
             Reevaluate();
@@ -790,6 +789,58 @@ namespace WEG.W22
             a?.Invoke();
         }
 
+        // ================================================================ botão VOLTAR
+        /// <summary>
+        /// Desfaz a última peça montada: ela sai do motor (com os parafusos dela) e volta para a sua silhueta
+        /// da bancada, ou para a caixa do kit. Se for o rotor, os rolamentos e a chaveta vão junto.
+        /// </summary>
+        public void UndoLast()
+        {
+            if (!Assembling || ui.PanelOpen || run == null) return;
+            W22Part p = null;
+            while (undoStack.Count > 0)
+            {
+                var c = undoStack[undoStack.Count - 1];
+                undoStack.RemoveAt(undoStack.Count - 1);
+                if (c != null && !c.shipped && c.current != null && c.current.assembly) { p = c; break; }
+            }
+            if (p == null) { ui.Toast("Nada para voltar.", 2f); Play(errClip); return; }
+
+            CacheTargets();
+            RemoveScrewsFor(p.partId);
+            p.current.occupant = null;
+            p.current = null;
+            if (p.Grab != null) p.Grab.enabled = true;
+            p.SetState(W22PartState.None);
+            W22SnapTarget home = null;
+            foreach (var t in orgTargets) if (t.partId == p.partId && t.occupant == null) { home = t; break; }
+            if (home != null) p.AttachTo(home, 0.3f);
+            else
+            {
+                var area = run.kitArea != null ? run.kitArea : crateArea;
+                var c = area.transform.TransformPoint(area.center);
+                p.PlaceAt(c + Vector3.up * 0.25f, RestRotation(p));
+            }
+            if (CurrentPhase == Phase.ReadyToShip)
+            {
+                CurrentPhase = Phase.Assembly;
+                if (dispatchButton != null) dispatchButton.SetReady(false);
+            }
+            // Volta para a primeira etapa que ficou incompleta.
+            stepCompleting = false;
+            CacheTargets();
+            int old = CurrentStep;
+            for (int s = 1; s <= old; s++)
+            {
+                CurrentStep = s;
+                if (!StepDone(s)) break;
+            }
+            Reevaluate();
+            Play(okClip);
+            ui.Toast($"{NameOf(p.partId)} voltou para {(home != null ? "a bancada" : "a caixa")}.", 2.5f);
+            RefreshHud();
+        }
+
         // ================================================================ parafusos automáticos
         /// <summary>A peça certa encaixada já recebe os parafusos dela, soltos (azul): falta só apertar.</summary>
         void SpawnScrewsFor(W22Part part)
@@ -848,6 +899,12 @@ namespace WEG.W22
             {
                 // Parafuso em lugar errado ou antes da peça que ele fixa.
                 if (!tool.warned) { tool.warned = true; Play(errClip); if (holder != null) holder.SendHapticImpulse(0.6f, 0.15f); }
+                return;
+            }
+            if (!tool.AlignedWith(screw.current.transform.up))
+            {
+                // Lado certo: o bit precisa entrar pela cabeça do parafuso, alinhado com ele.
+                if (!tool.warned) { tool.warned = true; Play(errClip); if (holder != null) holder.SendHapticImpulse(0.4f, 0.1f); ui.Toast("Alinhe a parafusadeira com o parafuso (bit de frente para a cabeça).", 2.5f); }
                 return;
             }
 
@@ -1124,26 +1181,6 @@ namespace WEG.W22
             foreach (var p in W22Part.All) if (p.partId != "P12" && p.transform.parent != null && p.transform.parent.name == "Pecas") crate.Add(p);
             if (crateArea == null || crate.Count == 0) return;
             PackInto(crate, crateArea);
-        }
-
-        // ================================================================ colisões durante a montagem
-        // O motor e as peças já montadas ignoram a peça na mão: o rotor entra na carcaça e o rolamento
-        // no eixo sem "brigar" com a física; a peça solta volta a colidir com o motor.
-        void SetAssemblyIgnore(W22Part p, bool ignore)
-        {
-            if (run == null || run.station == null) return;
-            foreach (var ac in run.station.GetComponentsInChildren<Collider>())
-            {
-                if (ac == null || ac.isTrigger) continue;
-                if (ac.GetComponentInParent<W22Turntable>() != null && ac.GetComponent<SphereCollider>() != null) continue; // manoplas
-                foreach (var pc in p.Colliders)
-                {
-                    if (pc == null || ac == pc) continue;
-                    // Nunca volta a colidir com peças presas a ela (rolamentos e chaveta no rotor).
-                    if (!ignore && (ac.transform.IsChildOf(p.transform) || p.transform.IsChildOf(ac.transform))) continue;
-                    Physics.IgnoreCollision(pc, ac, ignore);
-                }
-            }
         }
     }
 }

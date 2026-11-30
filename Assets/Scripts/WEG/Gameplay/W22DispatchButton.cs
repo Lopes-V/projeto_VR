@@ -12,12 +12,15 @@ namespace WEG.W22
     public class W22DispatchButton : MonoBehaviour
     {
         public W22GameManager manager;
+        [Tooltip("true: botão VOLTAR (desfaz a última peça montada). false: ENVIAR MOTOR.")]
+        public bool undo;
         public Renderer capRenderer;
         [Tooltip("Curso do botão ao ser apertado (m).")]
         public float pressDepth = 0.01f;
 
         static readonly int EmissionId = Shader.PropertyToID("_EmissionColor");
         static readonly Color Green = new Color(0.15f, 0.95f, 0.3f);
+        static readonly Color Yellow = new Color(1f, 0.8f, 0.1f);
 
         XRSimpleInteractable interactable;
         Material capMat;
@@ -46,7 +49,9 @@ namespace WEG.W22
             pressTimer = 0.25f;
             if (cooldown > 0f) return;
             cooldown = 0.6f;
-            if (manager != null) manager.RequestDispatch();
+            if (manager == null) return;
+            if (undo) manager.UndoLast();
+            else manager.RequestDispatch();
         }
 
         void Update()
@@ -56,8 +61,12 @@ namespace WEG.W22
             transform.localPosition = rest - transform.localRotation * Vector3.up * (pressTimer > 0f ? pressDepth : 0f);
             if (capMat != null)
             {
-                float k = ready ? 1.2f + Mathf.Sin(Time.time * 6f) * 0.8f : 0.25f;
-                capMat.SetColor(EmissionId, Green * k);
+                if (undo) capMat.SetColor(EmissionId, Yellow * 0.35f);
+                else
+                {
+                    float k = ready ? 1.2f + Mathf.Sin(Time.time * 6f) * 0.8f : 0.25f;
+                    capMat.SetColor(EmissionId, Green * k);
+                }
             }
         }
     }

@@ -23,15 +23,23 @@ namespace WEG.W22.EditorTools
             public bool canTighten;
             public Vector3 tip;
             public System.Func<WegMeshBuilder> build;
+            public System.Func<WegMeshBuilder> spinBuild; // parte que gira (mandril e bit)
+            public Vector3 spinPivot;
+            public bool hasGrip;                          // pegada no cabo (ferramenta tipo pistola)
+            public Vector3 gripPos;
         }
 
         public static readonly ToolDef[] Tools =
         {
-            new ToolDef { id = "T01", file = "T01_Chave_Combinada_13mm", name = "Chave combinada 13 mm", canTighten = true, tip = new Vector3(0, 0.088f, 0), build = Wrench },
+            new ToolDef { id = "T01", file = "T01_Chave_Combinada_13mm", name = "Chave combinada 13 mm", tip = new Vector3(0, 0.088f, 0), build = Wrench },
             new ToolDef { id = "T02", file = "T02_Chave_de_Fenda", name = "Chave de fenda", tip = new Vector3(0, 0.12f, 0), build = Screwdriver },
             new ToolDef { id = "T03", file = "T03_Martelo", name = "Martelo", tip = new Vector3(0, 0.13f, 0), build = Hammer },
             new ToolDef { id = "T04", file = "T04_Alicate", name = "Alicate universal", tip = new Vector3(0, 0.09f, 0), build = Pliers },
-            new ToolDef { id = "T05", file = "T05_Torquimetro", name = "Torquímetro com soquete 13 mm", canTighten = true, tip = new Vector3(0, 0.19f, -0.04f), build = TorqueWrench },
+            new ToolDef { id = "T05", file = "T05_Torquimetro", name = "Torquímetro com soquete 13 mm", tip = new Vector3(0, 0.19f, -0.04f), build = TorqueWrench },
+            // Única ferramenta da montagem: parafusadeira a bateria com bit sextavado 13 mm. Bit ao longo de +Y.
+            new ToolDef { id = "T06", file = "T06_Parafusadeira", name = "Parafusadeira com soquete 13 mm", canTighten = true,
+                tip = new Vector3(0, 0.205f, 0), build = Drill, spinBuild = DrillChuck, spinPivot = new Vector3(0, 0.115f, 0),
+                hasGrip = true, gripPos = new Vector3(0.07f, -0.02f, 0) },
         };
 
         public static Dictionary<string, GameObject> BuildAll(Material[] slotMats)
@@ -55,6 +63,27 @@ namespace WEG.W22.EditorTools
                 var mats = new Material[used.Length];
                 for (int i = 0; i < used.Length; i++) mats[i] = slotMats[used[i]];
                 vis.AddComponent<MeshRenderer>().sharedMaterials = mats;
+                if (t.spinBuild != null)
+                {
+                    int[] usedS;
+                    var sb = t.spinBuild();
+                    var smesh = SaveMesh(sb.ToMesh(t.file + "_Mandril", out usedS), $"{MeshDir}/{t.file}_Mandril.asset");
+                    var spin = new GameObject("Mandril");
+                    spin.transform.SetParent(root.transform, false);
+                    spin.transform.localPosition = t.spinPivot;
+                    spin.AddComponent<MeshFilter>().sharedMesh = smesh;
+                    var smats = new Material[usedS.Length];
+                    for (int i = 0; i < usedS.Length; i++) smats[i] = slotMats[usedS[i]];
+                    spin.AddComponent<MeshRenderer>().sharedMaterials = smats;
+                }
+                if (t.hasGrip)
+                {
+                    // Pegada no cabo: bit apontando para a frente da mão (+Z do controle), cabo para baixo.
+                    var grip = new GameObject("Pegada");
+                    grip.transform.SetParent(root.transform, false);
+                    grip.transform.localPosition = t.gripPos;
+                    grip.transform.localRotation = Quaternion.LookRotation(Vector3.up, Vector3.left);
+                }
                 var tipGo = new GameObject("Ponta");
                 tipGo.transform.SetParent(root.transform, false);
                 tipGo.transform.localPosition = t.tip;
@@ -134,6 +163,30 @@ namespace WEG.W22.EditorTools
             b.Append(sock, Matrix4x4.Translate(new Vector3(0, 0.19f, -0.008f)));
             // Escala graduada.
             b.ChamferBox(Black, new Vector3(0, -0.06f, -0.0105f), new Vector3(0.012f, 0.06f, 0.001f), 0f);
+            return b;
+        }
+
+        /// <summary>Corpo da parafusadeira: carcaça do motor ao longo de Y, cabo em +X e bateria na ponta do cabo.</summary>
+        static WegMeshBuilder Drill()
+        {
+            var b = new WegMeshBuilder();
+            CylY(b, Red, new Vector3(0, 0.03f, 0), 0.03f, 0.15f, 16);          // carcaça do motor
+            CylY(b, Black, new Vector3(0, -0.05f, 0), 0.026f, 0.02f, 16);      // tampa traseira
+            CylY(b, Black, new Vector3(0, 0.108f, 0), 0.022f, 0.012f, 16);     // anel de torque
+            b.ChamferBox(Black, new Vector3(0.07f, -0.005f, 0), new Vector3(0.085f, 0.036f, 0.03f), 0.008f);   // cabo emborrachado
+            b.ChamferBox(Red, new Vector3(0.055f, 0.02f, 0), new Vector3(0.012f, 0.016f, 0.012f), 0.003f);    // gatilho
+            b.ChamferBox(Black, new Vector3(0.125f, -0.005f, 0), new Vector3(0.05f, 0.075f, 0.06f), 0.006f);   // bateria
+            b.ChamferBox(Red, new Vector3(0.152f, -0.005f, 0), new Vector3(0.006f, 0.06f, 0.05f), 0.002f);
+            return b;
+        }
+
+        /// <summary>Mandril e soquete 13 mm (gira com o gatilho). Pivô na base do mandril.</summary>
+        static WegMeshBuilder DrillChuck()
+        {
+            var b = new WegMeshBuilder();
+            CylY(b, DarkMetal, new Vector3(0, 0.018f, 0), 0.017f, 0.036f, 14);
+            CylY(b, Steel, new Vector3(0, 0.048f, 0), 0.005f, 0.026f, 8);
+            CylY(b, Steel, new Vector3(0, 0.075f, 0), 0.0115f, 0.03f, 12);
             return b;
         }
 

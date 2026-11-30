@@ -737,13 +737,19 @@ namespace WEG.W22.EditorTools
             top.localPosition = new Vector3(0f, 0.98f, 0f);
             top.localRotation = Quaternion.Euler(0, 0, 25f);
             Box(top, "Painel", "amarelo", Vector3.zero, new Vector3(0.3f, 0.03f, 0.26f), 0.004f);
-            Cyl(top, "Botao_Anel", "preto", new Vector3(0, 0.022f, 0), 0.05f, 0.016f, 24);
-            var cap = Cyl(top, "Botao_Enviar", "verde", new Vector3(0, 0.042f, 0), 0.04f, 0.026f, 24, null, false);
+            // VOLTAR (amarelo, à esquerda de quem olha) e ENVIAR MOTOR (verde, à direita).
+            Cyl(top, "Botao_Anel_Voltar", "preto", new Vector3(0, 0.022f, -0.07f), 0.045f, 0.016f, 24);
+            var undoCap = Cyl(top, "Botao_Voltar", "amarelo", new Vector3(0, 0.04f, -0.07f), 0.035f, 0.022f, 24, null, false);
+            undoCap.AddComponent<BoxCollider>().size = new Vector3(0.08f, 0.05f, 0.08f);
+            Cyl(top, "Botao_Anel", "preto", new Vector3(0, 0.022f, 0.07f), 0.05f, 0.016f, 24);
+            var cap = Cyl(top, "Botao_Enviar", "verde", new Vector3(0, 0.042f, 0.07f), 0.04f, 0.026f, 24, null, false);
             var col = cap.AddComponent<BoxCollider>();
             col.size = new Vector3(0.09f, 0.05f, 0.09f);
-            Box(c, "Placa", "preto", new Vector3(0, 1.22f, 0), new Vector3(0.01f, 0.13f, 0.32f), 0.003f);
-            Label(c, "Placa_Texto", "ENVIAR MOTOR", new Vector3(0.007f, 1.22f, 0), Quaternion.Euler(0, -90f, 0), 0.55f,
-                new Color(0.3f, 1f, 0.45f), new Vector2(0.3f, 0.11f));
+            Box(c, "Placa", "preto", new Vector3(0, 1.22f, 0), new Vector3(0.01f, 0.13f, 0.36f), 0.003f);
+            Label(c, "Placa_Voltar", "VOLTAR", new Vector3(0.007f, 1.22f, -0.09f), Quaternion.Euler(0, -90f, 0), 0.3f,
+                new Color(1f, 0.82f, 0.2f), new Vector2(0.17f, 0.11f));
+            Label(c, "Placa_Texto", "ENVIAR\nMOTOR", new Vector3(0.007f, 1.22f, 0.08f), Quaternion.Euler(0, -90f, 0), 0.28f,
+                new Color(0.3f, 1f, 0.45f), new Vector2(0.17f, 0.11f));
         }
 
         /// <summary>
@@ -991,7 +997,7 @@ namespace WEG.W22.EditorTools
             int slot = 0;
             for (int i = 0; i < W22ToolFactory.Tools.Length; i++)
                 if (W22ToolFactory.Tools[i].canTighten)
-                    ToolSilhouette(sils, W22ToolFactory.Tools[i], new Vector3(toolX[1 + 2 * slot++], 1.62f, z - 0.001f));
+                    ToolSilhouette(sils, W22ToolFactory.Tools[i], new Vector3(toolX[2 + 2 * slot++], 1.62f, z - 0.001f));
             Label(t, "Rotulo_Painel", "PAINEL DE FERRAMENTAS · pendure cada ferramenta na sua silhueta", new Vector3(-0.2f, 1.18f, z - 0.004f),
                 Quaternion.identity, 0.55f, new Color(0.12f, 0.1f, 0.08f), new Vector2(2.4f, 0.07f));
             // Prateleira de potes (rolamentos, graxa).

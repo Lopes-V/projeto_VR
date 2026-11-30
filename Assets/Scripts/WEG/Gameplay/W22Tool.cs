@@ -6,8 +6,8 @@ using UnityEngine.XR.Interaction.Toolkit.Interactors;
 namespace WEG.W22
 {
     /// <summary>
-    /// Ferramenta na mão: com o gatilho apertado e a ponta encostada num parafuso encaixado,
-    /// o parafuso gira e afunda até ficar apertado (só a chave 13 mm e o torquímetro servem).
+    /// Parafusadeira na mão: com o gatilho apertado, o bit encostado num parafuso e alinhado com ele
+    /// (do lado certo, apontando para dentro do furo), o grupo de parafusos daquela peça é apertado.
     /// </summary>
     [RequireComponent(typeof(W22Part))]
     public class W22Tool : MonoBehaviour
@@ -16,6 +16,13 @@ namespace WEG.W22
         public Transform tip;
         [Tooltip("Distância máxima (m) entre a ponta da ferramenta e a cabeça do parafuso.")]
         public float reach = 0.045f;
+        [Tooltip("Direção do bit no espaço da ferramenta.")]
+        public Vector3 bitAxis = Vector3.up;
+        [Tooltip("Ângulo máximo (graus) entre o bit e o eixo do parafuso.")]
+        public float alignTolerance = 35f;
+        [Tooltip("Parte que gira com o gatilho (mandril).")]
+        public Transform spinner;
+        public float spinSpeed = 1440f;
 
         XRGrabInteractable grab;
         W22GameManager manager;
@@ -23,6 +30,8 @@ namespace WEG.W22
         [System.NonSerialized] public bool warned;
 
         public Vector3 TipWorld => tip != null ? tip.position : transform.position;
+        public Vector3 BitDirection => transform.TransformDirection(bitAxis).normalized;
+        public bool IsActive => active;
 
         public XRBaseInputInteractor Holder =>
             grab != null && grab.isSelected ? grab.firstInteractorSelecting as XRBaseInputInteractor : null;
@@ -51,8 +60,12 @@ namespace WEG.W22
         void OnDeactivated(DeactivateEventArgs args) { active = false; }
         void OnReleased(SelectExitEventArgs args) { active = false; }
 
+        /// <summary>O bit está alinhado com o parafuso, entrando pela cabeça (screwUp aponta para fora da peça).</summary>
+        public bool AlignedWith(Vector3 screwUp) => Vector3.Angle(BitDirection, -screwUp) <= alignTolerance;
+
         void Update()
         {
+            if (active && spinner != null) spinner.Rotate(Vector3.up, spinSpeed * Time.deltaTime, Space.Self);
             if (active && manager != null && grab.isSelected) manager.TickTool(this, Time.deltaTime);
         }
     }

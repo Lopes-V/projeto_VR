@@ -21,11 +21,11 @@ MonoBehaviour:
   excellentMin: 900
   goodMin: 700
   regularMin: 400
-  snapRadius: 0.1
-  smallPartSnapRadius: 0.045
+  snapRadius: 0.15
+  smallPartSnapRadius: 0.05
   orientationTolerance: 25
-  snapAnimTime: 0.12
-  tightenTime: 1.2
+  snapAnimTime: 0.15
+  tightenTime: 1
   orders:
   - code: W22 132M 4 polos B3T
     mounting: 0
@@ -66,7 +66,7 @@ MonoBehaviour:
   respawnDelay: 2.5
   paintMaterial: {fileID: 2100000, guid: 0551c34000972564bb550a928555761b, type: 2}
   ghostMaterial: {fileID: 2100000, guid: 8f36cf456810f1342bc0ee41a346eab2, type: 2}
-  dataVersion: 4
+  dataVersion: 5
   steps:
   - step: 1
     title: "Prepara\xE7\xE3o do rotor"
@@ -80,23 +80,23 @@ MonoBehaviour:
     explanation: "O estator, com seu enrolamento, produz o campo magn\xE9tico que faz o rotor girar. O rotor deve ser inserido centralizado e sem tocar no enrolamento, para evitar danos."
   - step: 3
     title: Tampa traseira
-    action: "Posicionar a tampa traseira e fix\xE1-la com os parafusos. Os parafusos j\xE1 v\xEAm posicionados: encoste a chave 13 mm ou o torqu\xEDmetro em qualquer um deles e segure o gatilho para apertar todos."
-    parts: "\u2022 Tampa traseira\n\u2022 4 parafusos\n\u2022 Ferramenta: chave combinada 13 mm ou torqu\xEDmetro"
+    action: "Posicionar a tampa traseira e fix\xE1-la com os parafusos. Os parafusos j\xE1 v\xEAm posicionados: encoste a parafusadeira alinhada em qualquer um deles e segure o gatilho para apertar todos."
+    parts: "\u2022 Tampa traseira\n\u2022 4 parafusos\n\u2022 Ferramenta: parafusadeira com soquete 13 mm"
     explanation: "As tampas fecham a carca\xE7a, alojam os rolamentos e mant\xEAm o rotor centralizado. A tampa traseira fica do lado oposto \xE0 ponta de eixo."
   - step: 4
     title: Tampa dianteira
-    action: "Posicionar a tampa dianteira (lado da ponta de eixo) e fix\xE1-la. No pedido B35T, use a tampa com flange FF-265. Os parafusos j\xE1 v\xEAm posicionados: encoste a chave 13 mm ou o torqu\xEDmetro em qualquer um deles e segure o gatilho para apertar todos."
-    parts: "\u2022 Tampa dianteira (B3T) ou tampa dianteira com flange FF-265 (B35T)\n\u2022 4 parafusos\n\u2022 Ferramenta: chave combinada 13 mm ou torqu\xEDmetro"
+    action: "Posicionar a tampa dianteira (lado da ponta de eixo) e fix\xE1-la. No pedido B35T, use a tampa com flange FF-265. Os parafusos j\xE1 v\xEAm posicionados: encoste a parafusadeira alinhada em qualquer um deles e segure o gatilho para apertar todos."
+    parts: "\u2022 Tampa dianteira (B3T) ou tampa dianteira com flange FF-265 (B35T)\n\u2022 4 parafusos\n\u2022 Ferramenta: parafusadeira com soquete 13 mm"
     explanation: "A tampa dianteira completa o fechamento do conjunto e sustenta o eixo do lado que aciona a carga, mantendo o alinhamento entre rotor e estator. Na forma construtiva B35, ela tem uma flange (FF-265: furos na circunfer\xEAncia de 265 mm e guia de 230 mm) para o motor ser preso pela face, al\xE9m dos p\xE9s."
   - step: 5
     title: Ventilador e tampa defletora
-    action: "Encaixar o ventilador no eixo, no lado traseiro, e depois fixar a tampa defletora. Os parafusos j\xE1 v\xEAm posicionados: encoste a chave 13 mm ou o torqu\xEDmetro em qualquer um deles e segure o gatilho para apertar todos."
-    parts: "\u2022 Ventilador\n\u2022 Tampa defletora\n\u2022 3 parafusos\n\u2022 Ferramenta: chave combinada 13 mm ou torqu\xEDmetro"
+    action: "Encaixar o ventilador no eixo, no lado traseiro, e depois fixar a tampa defletora. Os parafusos j\xE1 v\xEAm posicionados: encoste a parafusadeira alinhada em qualquer um deles e segure o gatilho para apertar todos."
+    parts: "\u2022 Ventilador\n\u2022 Tampa defletora\n\u2022 3 parafusos\n\u2022 Ferramenta: parafusadeira com soquete 13 mm"
     explanation: "O ventilador gira com o eixo e empurra ar sobre a carca\xE7a para resfriar o motor. A tampa defletora protege o ventilador e direciona o fluxo de ar pelas aletas da carca\xE7a."
   - step: 6
     title: "Caixa de liga\xE7\xE3o"
-    action: "Fixar a base da caixa de liga\xE7\xE3o na carca\xE7a e, em seguida, a tampa. Os parafusos j\xE1 v\xEAm posicionados: encoste a chave 13 mm ou o torqu\xEDmetro em qualquer um deles e segure o gatilho para apertar todos."
-    parts: "\u2022 Base da caixa de liga\xE7\xE3o + 4 parafusos\n\u2022 Tampa da caixa de liga\xE7\xE3o + 4 parafusos\n\u2022 Ferramenta: chave combinada 13 mm ou torqu\xEDmetro"
+    action: "Fixar a base da caixa de liga\xE7\xE3o na carca\xE7a e, em seguida, a tampa. Os parafusos j\xE1 v\xEAm posicionados: encoste a parafusadeira alinhada em qualquer um deles e segure o gatilho para apertar todos."
+    parts: "\u2022 Base da caixa de liga\xE7\xE3o + 4 parafusos\n\u2022 Tampa da caixa de liga\xE7\xE3o + 4 parafusos\n\u2022 Ferramenta: parafusadeira com soquete 13 mm"
     explanation: "A caixa de liga\xE7\xE3o abriga os terminais de conex\xE3o el\xE9trica do motor e protege essas conex\xF5es. \xC9 por ela que o motor \xE9 ligado \xE0 rede el\xE9trica."
   - step: 7
     title: Chaveta
