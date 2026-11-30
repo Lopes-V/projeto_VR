@@ -31,6 +31,7 @@ namespace WEG.W22.EditorTools
             public string id, file, name;
             public int step;
             public bool distractor;
+            public bool variant;      // true: peça de outra forma construtiva (não entra no motor montado padrão)
             public bool local;        // true: malha já construída em torno do pivô
             public Vector3 fit;       // posição do pivô no motor montado
             public BuildFn build;
@@ -41,6 +42,7 @@ namespace WEG.W22.EditorTools
             public string group;
             public Vector3 pos;
             public Vector3 dir;
+            public bool variant;      // só existe na forma construtiva B35T (marcador sem parafuso no motor padrão)
         }
 
         static int Seg(int lod) => lod == 0 ? 64 : 28;
@@ -75,19 +77,18 @@ namespace WEG.W22.EditorTools
                 Vector3 size;
                 prefabs[def.id] = BuildPartPrefab(def, mats, out tri0, out tri1, out matNames, out size);
                 total += tri0;
-                if (!def.distractor) totalMotor += tri0;
+                if (!def.distractor && !def.variant) totalMotor += tri0;
                 report.AppendLine($"| {def.id} | {def.name} | {(def.distractor ? "-" : def.step.ToString())} | {tri0} | {tri1} | {matNames} | {size.x:0.000} x {size.y:0.000} x {size.z:0.000} |");
             }
 
             var slots = ScrewSlots();
-            int screwTris = 0;
-            {
-                var b = Screw(0);
-                screwTris = b.TriangleCount * slots.Count;
-            }
+            int stdSlots = 0;
+            foreach (var s in slots) if (!s.variant) stdSlots++;
+            int screwTris = Screw(0).TriangleCount * stdSlots;
             totalMotor += screwTris - Screw(0).TriangleCount; // P12 já somado uma vez
             report.AppendLine();
-            report.AppendLine($"- Motor montado (P01 a P11 + {slots.Count} parafusos P12), LOD0: **{totalMotor} triângulos** (orçamento do guia: até 40 000).");
+            report.AppendLine($"- Motor montado B3T (P01 a P11 + {stdSlots} parafusos P12), LOD0: **{totalMotor} triângulos** (orçamento do guia: até 40 000).");
+            report.AppendLine("- P06F (tampa dianteira com flange FF-265) é a variante B35T: troca a P06 e usa 4 parafusos na face da flange.");
             report.AppendLine($"- Todas as peças (motor + distratoras, parafuso contado uma vez), LOD0: {total} triângulos.");
             report.AppendLine("- Valores provisórios: ver legenda [SP] e [PROJ] em W22Dimensions.cs. Pintura: azul RAL 5009 (W22 Premium, tabela de cores WEG).");
 
@@ -113,6 +114,8 @@ namespace WEG.W22.EditorTools
                 new PartDef { id = "P04", file = "P04_Carcaca_Estator", name = "Carcaça com estator bobinado", step = 2, fit = Vector3.zero, build = Housing },
                 new PartDef { id = "P05", file = "P05_Tampa_Traseira", name = "Tampa traseira", step = 3, fit = new Vector3(0, 0, D.BodyRearZ), build = RearShield },
                 new PartDef { id = "P06", file = "P06_Tampa_Dianteira", name = "Tampa dianteira", step = 4, fit = new Vector3(0, 0, D.BodyFrontZ), build = FrontShield },
+                new PartDef { id = "P06F", file = "P06F_Tampa_Dianteira_Flange_FF265", name = "Tampa dianteira com flange FF-265 (B35)", step = 4, variant = true,
+                    fit = new Vector3(0, 0, D.BodyFrontZ), build = FlangeShield },
                 new PartDef { id = "P07", file = "P07_Ventilador", name = "Ventilador", step = 5, fit = new Vector3(0, 0, D.FanZ), build = Fan },
                 new PartDef { id = "P08", file = "P08_Tampa_Defletora", name = "Tampa defletora", step = 5, fit = new Vector3(0, 0, D.CoverFrontZ), build = FanCover },
                 new PartDef { id = "P09", file = "P09_Caixa_Ligacao_Base", name = "Base da caixa de ligação", step = 6, fit = new Vector3(0, D.TBBottomY, D.TBZ), build = TerminalBase },
@@ -143,6 +146,12 @@ namespace WEG.W22.EditorTools
                 Vector2 p = WegMeshBuilder.Polar(D.ShieldBoltR, a);
                 l.Add(new ScrewSlot { group = "TampaDianteira", pos = new Vector3(p.x, p.y, frontFace), dir = Vector3.forward });
                 l.Add(new ScrewSlot { group = "TampaTraseira", pos = new Vector3(p.x, p.y, rearFace), dir = Vector3.back });
+            }
+            // B35T: a tampa com flange é fixada pela face da flange, entre os furos de montagem [PROJ].
+            for (int i = 0; i < 4; i++)
+            {
+                Vector2 p = WegMeshBuilder.Polar(D.FlangeBoltR, Rad(90f * i));
+                l.Add(new ScrewSlot { group = "TampaDianteiraFlange", pos = new Vector3(p.x, p.y, 0f), dir = Vector3.forward, variant = true });
             }
             float[] coverAngles = { 30f, 150f, 270f };
             foreach (float deg in coverAngles)
@@ -372,6 +381,52 @@ namespace WEG.W22.EditorTools
             var drain = new WegMeshBuilder();
             drain.Cylinder(Mat.Steel, 0.005f, 0f, 0.006f, SegS(lod), 0.0008f);
             b.Append(drain, Matrix4x4.TRS(new Vector3(0, -D.ShieldRimR + 0.001f, D.BodyFrontZ + D.ShieldRimT * 0.5f), Quaternion.Euler(90f, 0, 0), Vector3.one));
+            return b;
+        }
+
+        /// <summary>
+        /// Tampa dianteira da forma B35: aro de encosto na carcaça (igual à P06), pescoço e flange FF-265
+        /// com face de montagem no ombro do eixo (z = 0), guia N e 4 furos na circunferência M a 45°.
+        /// </summary>
+        static WegMeshBuilder FlangeShield(int lod)
+        {
+            var b = new WegMeshBuilder();
+            int seg = Seg(lod);
+            float T = D.FrontShieldT;
+            float brgOff = T - (D.DeBearingZ + D.Brg6308W * 0.5f - D.BodyFrontZ);
+            float rimR = D.ShieldRimR, rimT = D.ShieldRimT;
+            float brgR = D.Brg6308OD * 0.5f, backR = brgR + 0.005f, sealR = D.ShaftShoulderR + 0.002f;
+            float rP = D.FlangeP * 0.5f, rN = D.FlangeN * 0.5f;
+            float wF = T - D.FlangeLA;            // costas da flange
+            float wS = T + D.FlangeSpigotT;       // topo da guia
+            float sealDepth = Mathf.Min(0.010f, brgOff - 0.002f);
+            var prof = new List<Vector2>
+            {
+                new Vector2(backR, 0f), new Vector2(rimR, 0f), new Vector2(rimR, rimT - 0.002f), new Vector2(rimR - 0.002f, rimT),
+                new Vector2(D.FlangeNeckR, rimT + 0.002f), new Vector2(D.FlangeNeckR, wF - 0.003f), new Vector2(D.FlangeNeckR + 0.003f, wF),
+                new Vector2(rP - 0.002f, wF), new Vector2(rP, wF + 0.002f), new Vector2(rP, T - 0.0015f), new Vector2(rP - 0.0015f, T),
+                new Vector2(rN + 0.002f, T), new Vector2(rN, T + 0.002f), new Vector2(rN, wS), new Vector2(sealR, wS),
+                new Vector2(sealR, T - sealDepth), new Vector2(brgR, T - brgOff), new Vector2(brgR, T - brgOff - D.Brg6308W), new Vector2(backR, 0f)
+            };
+            b.Lathe(Mat.Paint, WegMeshBuilder.MapW(prof, D.BodyFrontZ, 1f), seg, 20f);
+
+            // 4 furos de montagem (Ø S) na circunferência M, a 45°: discos escuros nas duas faces da flange.
+            float zFront = D.BodyFrontZ + T, zBack = D.BodyFrontZ + wF;
+            for (int i = 0; i < 4; i++)
+            {
+                Vector2 p = WegMeshBuilder.Polar(D.FlangeM * 0.5f, Rad(45f + 90f * i));
+                var hf = new WegMeshBuilder();
+                hf.Disc(Mat.Dark, 0f, D.FlangeHoleD * 0.5f, zFront + 0.0004f, SegS(lod), true);
+                b.Append(hf, Matrix4x4.Translate(new Vector3(p.x, p.y, 0)));
+                var hb = new WegMeshBuilder();
+                hb.Disc(Mat.Dark, 0f, D.FlangeHoleD * 0.5f, zBack - 0.0004f, SegS(lod), false);
+                b.Append(hb, Matrix4x4.Translate(new Vector3(p.x, p.y, 0)));
+            }
+
+            // Bujão de dreno na parte de baixo do aro, como na P06 [WEG].
+            var drain = new WegMeshBuilder();
+            drain.Cylinder(Mat.Steel, 0.005f, 0f, 0.006f, SegS(lod), 0.0008f);
+            b.Append(drain, Matrix4x4.TRS(new Vector3(0, -rimR + 0.001f, D.BodyFrontZ + rimT * 0.5f), Quaternion.Euler(90f, 0, 0), Vector3.one));
             return b;
         }
 
@@ -738,9 +793,12 @@ namespace WEG.W22.EditorTools
             foreach (var def in defs)
             {
                 if (def.distractor || def.id == "P12") continue;
-                var inst = (GameObject)PrefabUtility.InstantiatePrefab(prefabs[def.id]);
-                inst.transform.SetParent(root.transform, false);
-                inst.transform.localPosition = def.fit;
+                if (!def.variant)
+                {
+                    var inst = (GameObject)PrefabUtility.InstantiatePrefab(prefabs[def.id]);
+                    inst.transform.SetParent(root.transform, false);
+                    inst.transform.localPosition = def.fit;
+                }
                 var marker = new GameObject($"Encaixe_{def.id}");
                 marker.transform.SetParent(fits.transform, false);
                 marker.transform.localPosition = def.fit;
@@ -749,11 +807,14 @@ namespace WEG.W22.EditorTools
             {
                 var s = slots[i];
                 var rot = Quaternion.FromToRotation(Vector3.up, s.dir);
-                var inst = (GameObject)PrefabUtility.InstantiatePrefab(prefabs["P12"]);
-                inst.name = $"P12_Parafuso_{s.group}_{i:00}";
-                inst.transform.SetParent(root.transform, false);
-                inst.transform.localPosition = s.pos;
-                inst.transform.localRotation = rot;
+                if (!s.variant)
+                {
+                    var inst = (GameObject)PrefabUtility.InstantiatePrefab(prefabs["P12"]);
+                    inst.name = $"P12_Parafuso_{s.group}_{i:00}";
+                    inst.transform.SetParent(root.transform, false);
+                    inst.transform.localPosition = s.pos;
+                    inst.transform.localRotation = rot;
+                }
                 var marker = new GameObject($"Encaixe_P12_{s.group}_{i:00}");
                 marker.transform.SetParent(fits.transform, false);
                 marker.transform.localPosition = s.pos;

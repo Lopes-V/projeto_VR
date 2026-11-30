@@ -6,6 +6,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
+using UnityEngine.XR.Interaction.Toolkit.Locomotion.Teleportation;
 
 namespace WEG.W22.EditorTools
 {
@@ -29,6 +30,13 @@ namespace WEG.W22.EditorTools
         const float RoomX0 = -4.5f, RoomX1 = 4.5f, RoomZ0 = -5.8f, RoomZ1 = 2.2f, RoomH = 3.6f;
         // Bancada
         const float BenchTop = 0.90f, BenchX0 = -1.5f, BenchX1 = 1.5f, BenchZ0 = 0.45f, BenchZ1 = 1.20f;
+        // Linha de produção: esteira ao longo de X, atrás do usuário (que olha para a bancada em +Z).
+        const float LineZ = -0.80f, LineX0 = -4.45f, LineX1 = 4.45f, BeltTop = 0.74f, BeltW = 0.70f;
+        const float EntranceX = -4.05f, InspX = 2.35f, ExitX = 4.70f;
+        const float PalletH = 0.05f, MesaX = 0.33f, RiserH = 0.035f;
+        const string FlangeFile = "P06F_Tampa_Dianteira_Flange_FF265";
+        // Camada de interação do teleporte no rig do XRI (bit 31, "Teleport").
+        const int TeleportLayerBits = 1 << 31;
 
         static int meshCounter;
         static readonly Dictionary<string, Material> M = new Dictionary<string, Material>();
@@ -81,10 +89,11 @@ namespace WEG.W22.EditorTools
                 BuildRoom(new GameObject("Sala").transform);
                 BuildLighting(new GameObject("Iluminacao").transform);
                 BuildBench(new GameObject("Bancada").transform);
-                BuildMotorStand(new GameObject("Suporte_MotorBase").transform);
+                BuildProductionLine(new GameObject("Linha_Producao").transform);
                 BuildPartsCrate(new GameObject("Caixa_Pecas").transform);
                 BuildProps(new GameObject("Ambientacao").transform);
                 BuildXrRig();
+                BuildTeleport(new GameObject("Teleporte").transform);
                 W22GameplaySetup.Apply();
 
                 EditorSceneManager.SaveScene(scene, ScenePath);
@@ -122,6 +131,13 @@ namespace WEG.W22.EditorTools
             M["painel"] = Lit("Oficina_Painel_Ferramentas", Color.white, 0f, 0.20f, pegTex);
             M["luz"] = Emissive("Oficina_Luminaria", new Color(1f, 0.98f, 0.94f), 3.0f);
             M["janela"] = Emissive("Oficina_Janela", new Color(0.72f, 0.84f, 0.95f), 1.6f);
+            // Linha de produção.
+            var beltTex = MakeTexture("Oficina_Esteira_Lona", 128, BeltPixel);
+            M["esteira"] = Lit("Oficina_Esteira", Color.white, 0f, 0.25f, beltTex);
+            M["kit"] = Lit("Oficina_Caixa_Kit", new Color(0.16f, 0.36f, 0.62f), 0f, 0.45f);
+            M["verde"] = Emissive("Oficina_Botao_Verde", new Color(0.12f, 0.75f, 0.25f), 0.5f);
+            M["scan"] = Emissive("Oficina_Barra_Scan", new Color(0.3f, 0.85f, 1f), 3f);
+            M["lampada"] = Emissive("Oficina_Lampada_Inspecao", new Color(0.55f, 0.75f, 0.95f), 2f);
 
             // Silhueta branca da bancada (RF03), já criada pelo gerador do motor.
             var sil = AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/WEG/WEG_Silhouette_White.mat");
@@ -142,6 +158,16 @@ namespace WEG.W22.EditorTools
             float seam = (x < 2 || y < 2) ? -0.10f : 0f; // junta de dilatação a cada 2 m
             float g = 0.88f + (n - 0.5f) * 0.14f + speck + seam;
             return new Color(g, g, g * 1.01f, 1f);
+        }
+
+        /// <summary>Lona de borracha da esteira com nervuras transversais (4 por repetição de 0,5 m).</summary>
+        static Color BeltPixel(int x, int y, int size)
+        {
+            float u = (float)x / size, v = (float)y / size;
+            bool rib = Mathf.Repeat(u * 4f, 1f) < 0.18f;
+            float n = Mathf.PerlinNoise(u * 30f, v * 30f) * 0.03f;
+            float g = (rib ? 0.20f : 0.11f) + n;
+            return new Color(g, g, g * 1.04f, 1f);
         }
 
         static Color PegboardPixel(int x, int y, int size)
@@ -361,7 +387,7 @@ namespace WEG.W22.EditorTools
 
             // Faixas de segurança no piso: corredor em volta da área de montagem.
             float y = 0.002f, lw = 0.08f;
-            float fx0 = -2.0f, fx1 = 2.6f, fz0 = -1.0f, fz1 = 1.45f;
+            float fx0 = -2.0f, fx1 = 2.95f, fz0 = -1.35f, fz1 = 1.45f;
             Box(t, "Faixa_Piso_Frente", "amarelo", new Vector3((fx0 + fx1) * 0.5f, y, fz1), new Vector3(fx1 - fx0, 0.003f, lw), 0f);
             Box(t, "Faixa_Piso_Tras", "amarelo", new Vector3((fx0 + fx1) * 0.5f, y, fz0), new Vector3(fx1 - fx0, 0.003f, lw), 0f);
             Box(t, "Faixa_Piso_Esq", "amarelo", new Vector3(fx0, y, (fz0 + fz1) * 0.5f), new Vector3(lw, 0.003f, fz1 - fz0), 0f);
@@ -404,6 +430,22 @@ namespace WEG.W22.EditorTools
             task.shadows = LightShadows.None;
             task.transform.position = new Vector3(0f, 2.75f, 0.75f);
             task.transform.rotation = Quaternion.Euler(90f, 0, 0);
+
+            // Luz de tarefa sobre a estação de montagem da linha (sem sombra).
+            var lineLight = new GameObject("Luz_Linha").AddComponent<Light>();
+            lineLight.transform.SetParent(t, false);
+            lineLight.type = LightType.Spot;
+            lineLight.color = new Color(1f, 0.97f, 0.92f);
+            lineLight.intensity = 2.0f;
+            lineLight.range = 4.5f;
+            lineLight.spotAngle = 120f;
+            lineLight.innerSpotAngle = 70f;
+            lineLight.shadows = LightShadows.None;
+            lineLight.transform.position = new Vector3(0.3f, 2.75f, LineZ + 0.1f);
+            lineLight.transform.rotation = Quaternion.Euler(90f, 0, 0);
+            var ll = Box(t, "Luminaria_Linha", "metal", new Vector3(0.3f, 2.8f, LineZ + 0.1f), new Vector3(1.8f, 0.06f, 0.22f), 0.01f);
+            var lled2 = Box(ll.transform, "LED", "luz", new Vector3(0, -0.032f, 0), new Vector3(1.72f, 0.008f, 0.16f), 0.002f);
+            lled2.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
 
             // Luminárias lineares de LED (emissivas) em 3 fileiras.
             for (int r = 0; r < 3; r++)
@@ -553,28 +595,283 @@ namespace WEG.W22.EditorTools
             mr.shadowCastingMode = ShadowCastingMode.Off;
         }
 
-        // ================================================================ motor-base
-        static void BuildMotorStand(Transform t)
+        // ================================================================ linha de produção
+        /// <summary>Peça móvel (sem flag estática) com colisor ajustado à malha.</summary>
+        static GameObject DynBox(Transform parent, string name, string mat, Vector3 center, Vector3 size, bool collider = true, float ch = 0.003f)
         {
-            float x = 0f, z = 0.80f;
-            Cyl(t, "Base_Giratoria", "metal", new Vector3(x, BenchTop + 0.012f, z), 0.30f, 0.024f, 48);
-            Cyl(t, "Base_Giratoria_Topo", "manta", new Vector3(x, BenchTop + 0.0255f, z), 0.285f, 0.003f, 48);
-            Cyl(t, "Base_Giratoria_Anel", "amarelo", new Vector3(x, BenchTop + 0.013f, z), 0.302f, 0.006f, 48);
+            var go = Box(parent, name, mat, center, size, ch, null, false);
+            if (collider) go.AddComponent<BoxCollider>();
+            return go;
+        }
 
-            // Motor-base: carcaça com estator (P04), eixo ao longo da bancada, apoiada nos pés.
+        static Transform Point(Transform parent, string name, Vector3 pos)
+        {
+            var go = new GameObject(name).transform;
+            go.SetParent(parent, false);
+            go.localPosition = pos;
+            return go;
+        }
+
+        /// <summary>
+        /// Esteira atrás do usuário: entrada de pedidos (esquerda), estação de montagem (centro, com o palete
+        /// do 1º pedido), inspeção de qualidade e expedição (direita). Console com o botão ENVIAR MOTOR.
+        /// </summary>
+        static void BuildProductionLine(Transform t)
+        {
+            float len = LineX1 - LineX0, cx = (LineX0 + LineX1) * 0.5f, railZ = BeltW * 0.5f + 0.03f;
+
+            // Esteira: trilhos, lona, corpo e rolos.
+            var conv = new GameObject("Esteira").transform;
+            conv.SetParent(t, false);
+            Box(conv, "Trilho_F", "metal", new Vector3(cx, BeltTop - 0.035f, LineZ + railZ), new Vector3(len, 0.09f, 0.05f), 0.004f);
+            Box(conv, "Trilho_T", "metal", new Vector3(cx, BeltTop - 0.035f, LineZ - railZ), new Vector3(len, 0.09f, 0.05f), 0.004f);
+            Box(conv, "Faixa_Trilho_F", "amarelo", new Vector3(cx, BeltTop - 0.035f, LineZ + railZ + 0.026f), new Vector3(len, 0.03f, 0.003f), 0f);
+            Box(conv, "Corpo", "preto", new Vector3(cx, BeltTop - 0.075f, LineZ), new Vector3(len, 0.13f, BeltW), 0.004f);
+            var belt = Plane(conv, "Lona", "esteira", new Vector3(cx, BeltTop, LineZ), new Vector2(len, BeltW), Quaternion.identity, 0.5f);
+            belt.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+            Cyl(conv, "Rolo_Entrada", "aco", new Vector3(LineX0 + 0.06f, BeltTop - 0.06f, LineZ), 0.06f, BeltW + 0.04f, 16, Quaternion.Euler(90f, 0, 0));
+            Cyl(conv, "Rolo_Saida", "aco", new Vector3(LineX1 - 0.06f, BeltTop - 0.06f, LineZ), 0.06f, BeltW + 0.04f, 16, Quaternion.Euler(90f, 0, 0));
+            int legs = Mathf.CeilToInt(len / 1.3f) + 1;
+            float legH = BeltTop - 0.14f;
+            for (int i = 0; i < legs; i++)
+            {
+                float x = LineX0 + 0.2f + i * (len - 0.4f) / (legs - 1);
+                Box(conv, $"Pe_{i}_F", "metal", new Vector3(x, legH * 0.5f, LineZ + railZ - 0.02f), new Vector3(0.05f, legH, 0.05f), 0.003f);
+                Box(conv, $"Pe_{i}_T", "metal", new Vector3(x, legH * 0.5f, LineZ - railZ + 0.02f), new Vector3(0.05f, legH, 0.05f), 0.003f);
+                Box(conv, $"Travessa_{i}", "metal", new Vector3(x, 0.16f, LineZ), new Vector3(0.04f, 0.04f, BeltW + 0.02f), 0.003f);
+            }
+            // Acionamento da esteira: motorredutor sob a ponta de saída.
+            Box(conv, "Motorredutor", "metal", new Vector3(LineX1 - 0.55f, 0.42f, LineZ - railZ - 0.13f), new Vector3(0.3f, 0.2f, 0.18f), 0.01f);
+
+            BuildHood(t, "Tunel_Entrada", -3.85f, -1f, "ENTRADA DE PEDIDOS");
+            BuildHood(t, "Tunel_Saida", 3.85f, 1f, "EXPEDIÇÃO");
+            BuildInspectionGate(t);
+            BuildConsole(t);
+            BuildPallet(t);
+            BuildKitTemplates(t);
+
+            Label(t, "Placa_Estacao", "ESTAÇÃO DE MONTAGEM", new Vector3(0.2f, BeltTop - 0.035f, LineZ + railZ + 0.03f), Quaternion.Euler(0, 180f, 0), 0.45f,
+                new Color(0.1f, 0.1f, 0.1f), new Vector2(1.2f, 0.06f));
+            Point(t, "Ponto_Entrada", new Vector3(EntranceX, BeltTop, LineZ));
+            Point(t, "Ponto_Estacao", new Vector3(0f, BeltTop, LineZ));
+            Point(t, "Ponto_Inspecao", new Vector3(InspX, BeltTop, LineZ));
+            Point(t, "Ponto_Saida", new Vector3(ExitX, BeltTop, LineZ));
+        }
+
+        /// <summary>Túnel com cortina de tiras nas pontas da esteira (esconde o palete entrando/saindo).</summary>
+        static void BuildHood(Transform parent, string name, float x, float outward, string text)
+        {
+            var h = new GameObject(name).transform;
+            h.SetParent(parent, false);
+            float top = 1.55f, zf = LineZ + 0.46f, zb = LineZ - 0.46f, depth = 0.65f, mx = x + outward * depth * 0.5f;
+            Box(h, "Coluna_F", "amarelo", new Vector3(x, top * 0.5f, zf), new Vector3(0.08f, top, 0.08f), 0.004f);
+            Box(h, "Coluna_T", "amarelo", new Vector3(x, top * 0.5f, zb), new Vector3(0.08f, top, 0.08f), 0.004f);
+            Box(h, "Teto", "metal", new Vector3(mx, top + 0.02f, LineZ), new Vector3(depth + 0.08f, 0.04f, 1.0f), 0.004f);
+            Box(h, "Lateral_F", "metal", new Vector3(mx, (BeltTop + top) * 0.5f, zf), new Vector3(depth, top - BeltTop, 0.02f), 0.003f);
+            Box(h, "Lateral_T", "metal", new Vector3(mx, (BeltTop + top) * 0.5f, zb), new Vector3(depth, top - BeltTop, 0.02f), 0.003f);
+            for (int i = 0; i < 9; i++)
+            {
+                var strip = Box(h, $"Tira_{i}", "preto", new Vector3(x, (BeltTop + 0.08f + top) * 0.5f, LineZ - 0.4f + i * 0.1f),
+                    new Vector3(0.006f, top - BeltTop - 0.08f, 0.092f), 0f, null, false);
+                strip.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+            }
+            Box(h, "Placa", "amarelo", new Vector3(x, top + 0.17f, zf + 0.02f), new Vector3(0.9f, 0.22f, 0.02f), 0.004f);
+            Label(h, "Placa_Texto", text, new Vector3(x, top + 0.17f, zf + 0.032f), Quaternion.Euler(0, 180f, 0), 0.6f,
+                new Color(0.08f, 0.08f, 0.08f), new Vector2(0.86f, 0.2f));
+        }
+
+        static void BuildInspectionGate(Transform parent)
+        {
+            var g = new GameObject("Inspecao_Qualidade").transform;
+            g.SetParent(parent, false);
+            float top = 1.65f, zf = LineZ + 0.48f, zb = LineZ - 0.48f;
+            Box(g, "Coluna_F", "metal", new Vector3(InspX, top * 0.5f, zf), new Vector3(0.1f, top, 0.1f), 0.004f);
+            Box(g, "Coluna_T", "metal", new Vector3(InspX, top * 0.5f, zb), new Vector3(0.1f, top, 0.1f), 0.004f);
+            Box(g, "Viga", "metal", new Vector3(InspX, top, LineZ), new Vector3(0.16f, 0.12f, 1.06f), 0.004f);
+            Box(g, "Faixa_Viga", "amarelo", new Vector3(InspX, top, zf + 0.054f), new Vector3(0.16f, 0.04f, 0.003f), 0f);
+            var lamp = Box(g, "Lampada", "lampada", new Vector3(InspX, top + 0.11f, zf), new Vector3(0.12f, 0.1f, 0.12f), 0.01f, null, false);
+            lamp.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+            var bar = Box(g, "Barra_Scan", "scan", new Vector3(InspX, top - 0.1f, LineZ), new Vector3(0.025f, 0.015f, 0.9f), 0.002f, null, false);
+            bar.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+            Label(g, "Rotulo", "INSPEÇÃO DE QUALIDADE", new Vector3(InspX, top, zf + 0.056f), Quaternion.Euler(0, 180f, 0), 0.32f,
+                new Color(0.08f, 0.08f, 0.08f), new Vector2(1.0f, 0.04f));
+
+            // Tela da nota, de frente para quem está na estação de montagem.
+            var viewer = new Vector3(0f, 1.6f, -0.25f);
+            var screenPos = new Vector3(InspX - 0.1f, 2.1f, LineZ + 0.2f);
+            var rot = Quaternion.LookRotation(screenPos - viewer, Vector3.up);
+            var screen = new GameObject("Tela").transform;
+            screen.SetParent(g, false);
+            screen.localPosition = screenPos;
+            screen.localRotation = rot;
+            Box(screen, "Moldura", "metal", Vector3.zero, new Vector3(1.04f, 0.6f, 0.04f), 0.006f);
+            Box(screen, "Fundo", "preto", new Vector3(0, 0, -0.021f), new Vector3(0.98f, 0.54f, 0.004f), 0f);
+            Box(screen, "Suporte", "metal", new Vector3(0, -0.36f, 0.03f), new Vector3(0.06f, 0.16f, 0.04f), 0.003f);
+            var text = Label(screen, "Tela_Texto", "LINHA W22", new Vector3(0, 0, -0.025f), Quaternion.identity, 1.1f, Color.white, new Vector2(0.94f, 0.5f));
+            text.enableAutoSizing = true;
+            text.fontSizeMin = 0.4f;
+            text.fontSizeMax = 1.1f;
+        }
+
+        /// <summary>Console da estação com o botão de cogumelo verde ENVIAR MOTOR.</summary>
+        static void BuildConsole(Transform parent)
+        {
+            var c = new GameObject("Console_Estacao").transform;
+            c.SetParent(parent, false);
+            c.localPosition = new Vector3(-0.95f, 0f, -0.25f);
+            Box(c, "Base", "metal", new Vector3(0, 0.01f, 0), new Vector3(0.36f, 0.02f, 0.36f), 0.003f);
+            Box(c, "Coluna", "metal", new Vector3(0, 0.47f, 0), new Vector3(0.1f, 0.92f, 0.1f), 0.003f);
+            Box(c, "Faixa", "amarelo", new Vector3(0, 0.6f, 0), new Vector3(0.104f, 0.06f, 0.104f), 0f);
+            // Tampo inclinado para quem está no corredor (+X).
+            var top = new GameObject("Tampo").transform;
+            top.SetParent(c, false);
+            top.localPosition = new Vector3(0f, 0.98f, 0f);
+            top.localRotation = Quaternion.Euler(0, 0, 25f);
+            Box(top, "Painel", "amarelo", Vector3.zero, new Vector3(0.3f, 0.03f, 0.26f), 0.004f);
+            Cyl(top, "Botao_Anel", "preto", new Vector3(0, 0.022f, 0), 0.05f, 0.016f, 24);
+            var cap = Cyl(top, "Botao_Enviar", "verde", new Vector3(0, 0.042f, 0), 0.04f, 0.026f, 24, null, false);
+            var col = cap.AddComponent<BoxCollider>();
+            col.size = new Vector3(0.09f, 0.05f, 0.09f);
+            Box(c, "Placa", "preto", new Vector3(0, 1.22f, 0), new Vector3(0.01f, 0.13f, 0.32f), 0.003f);
+            Label(c, "Placa_Texto", "ENVIAR MOTOR", new Vector3(0.007f, 1.22f, 0), Quaternion.Euler(0, -90f, 0), 0.55f,
+                new Color(0.3f, 1f, 0.45f), new Vector2(0.3f, 0.11f));
+        }
+
+        /// <summary>
+        /// Palete do pedido: mesa giratória com calços sob os pés e a carcaça (motor-base), caixa do kit
+        /// com divisória de parafusos e etiqueta. Cada pedido novo é uma cópia deste palete.
+        /// </summary>
+        static void BuildPallet(Transform parent)
+        {
+            var root = new GameObject("Palete_Estacao").transform;
+            root.SetParent(parent, false);
+            root.localPosition = new Vector3(0f, BeltTop, LineZ);
+            DynBox(root, "Base_Palete", "metal", new Vector3(-0.05f, PalletH * 0.5f, 0), new Vector3(1.55f, PalletH, 0.62f), true, 0.004f);
+            DynBox(root, "Faixa_F", "amarelo", new Vector3(-0.05f, PalletH * 0.5f, 0.311f), new Vector3(1.55f, 0.022f, 0.004f), false, 0f);
+            DynBox(root, "Faixa_T", "amarelo", new Vector3(-0.05f, PalletH * 0.5f, -0.311f), new Vector3(1.55f, 0.022f, 0.004f), false, 0f);
+
+            // Caixa do kit (x -0,80 a -0,10) com divisória baixa para os parafusos na frente.
+            var tote = new GameObject("Caixa_Kit").transform;
+            tote.SetParent(root, false);
+            float tx = -0.45f, tw = 0.70f, td = 0.60f, th = 0.20f, w = 0.012f, y0 = PalletH;
+            DynBox(tote, "Fundo", "kit", new Vector3(tx, y0 + w * 0.5f, 0), new Vector3(tw, w, td));
+            DynBox(tote, "Lado_F", "kit", new Vector3(tx, y0 + th * 0.5f, td * 0.5f - w * 0.5f), new Vector3(tw, th, w));
+            DynBox(tote, "Lado_T", "kit", new Vector3(tx, y0 + th * 0.5f, -td * 0.5f + w * 0.5f), new Vector3(tw, th, w));
+            DynBox(tote, "Lado_E", "kit", new Vector3(tx - tw * 0.5f + w * 0.5f, y0 + th * 0.5f, 0), new Vector3(w, th, td));
+            DynBox(tote, "Lado_D", "kit", new Vector3(tx + tw * 0.5f - w * 0.5f, y0 + th * 0.5f, 0), new Vector3(w, th, td));
+            DynBox(tote, "Divisoria", "kit", new Vector3(tx, y0 + 0.045f, 0.15f), new Vector3(tw - 2f * w, 0.08f, w));
+            var label = Label(tote, "Etiqueta_Pedido", "PEDIDO 1", new Vector3(tx, y0 + th * 0.5f, td * 0.5f + 0.003f), Quaternion.Euler(0, 180f, 0), 0.5f,
+                Color.white, new Vector2(tw - 0.04f, th - 0.03f));
+            label.enableAutoSizing = true;
+            label.fontSizeMin = 0.2f;
+            label.fontSizeMax = 0.5f;
+            AreaMarker(tote, "Kit_Area", new Vector3(tx, y0 + 0.13f, -0.075f), new Vector3(0.60f, 0.22f, 0.40f));
+            AreaMarker(tote, "Kit_Parafusos", new Vector3(tx, y0 + 0.03f, 0.225f), new Vector3(0.62f, 0.04f, 0.12f));
+
+            // Mesa giratória (x +0,33): disco, calços sob os pés e manoplas.
+            var mesa = new GameObject("Mesa_Giratoria").transform;
+            mesa.SetParent(root, false);
+            mesa.localPosition = new Vector3(MesaX, PalletH, 0f);
+            var disc = Cyl(mesa, "Disco", "metal", new Vector3(0, 0.015f, 0), 0.29f, 0.03f, 40, null, false);
+            var dmc = disc.AddComponent<MeshCollider>();
+            dmc.sharedMesh = disc.GetComponent<MeshFilter>().sharedMesh;
+            dmc.convex = true;
+            Cyl(mesa, "Disco_Topo", "manta", new Vector3(0, 0.031f, 0), 0.278f, 0.002f, 40, null, false);
+            Cyl(mesa, "Disco_Anel", "amarelo", new Vector3(0, 0.016f, 0), 0.293f, 0.008f, 40, null, false);
+            // Calços sob os pés: o motor fica 35 mm acima do disco (a flange FF-265 do B35T passa por baixo do eixo).
+            float footX = 0.165f + W22Dimensions.FootCenterZ;
+            for (int s = -1; s <= 1; s += 2)
+                DynBox(mesa, s < 0 ? "Calco_E" : "Calco_D", "preto", new Vector3(footX, 0.03f + RiserH * 0.5f, s * W22Dimensions.A * 0.5f),
+                    new Vector3(W22Dimensions.BB + 0.01f, RiserH, 0.07f));
+            for (int i = 0; i < 4; i++)
+            {
+                float a = (45f + 90f * i) * Mathf.Deg2Rad;
+                var knob = Cyl(mesa, $"Manopla_{i}", "amarelo", new Vector3(Mathf.Cos(a) * 0.265f, 0.03f + 0.035f, Mathf.Sin(a) * 0.265f), 0.02f, 0.07f, 14, null, false);
+                var sc = knob.AddComponent<SphereCollider>();
+                sc.radius = 0.045f;
+            }
+
+            // Motor-base: carcaça com estator (P04), eixo ao longo da esteira (ponta para a expedição).
             var anchor = new GameObject("Ponto_MotorBase").transform;
-            anchor.SetParent(t, false);
-            anchor.localPosition = new Vector3(x + 0.165f, BenchTop + 0.027f + W22Dimensions.H, z);
+            anchor.SetParent(mesa, false);
+            anchor.localPosition = new Vector3(0.165f, 0.03f + RiserH + W22Dimensions.H, 0f);
             anchor.localRotation = Quaternion.Euler(0, 90f, 0);
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{PartsDir}/P04_Carcaca_Estator.prefab");
             var inst = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
             inst.transform.SetParent(anchor, false);
         }
 
+        /// <summary>Volume (colisor desligado) que marca onde o kit é colocado.</summary>
+        static void AreaMarker(Transform parent, string name, Vector3 pos, Vector3 size)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            var bc = go.AddComponent<BoxCollider>();
+            bc.isTrigger = true;
+            bc.size = size;
+            bc.enabled = false;
+        }
+
+        /// <summary>Uma cópia de cada peça (motor, variante com flange, parafuso e distratoras) usada para montar os kits.</summary>
+        static void BuildKitTemplates(Transform parent)
+        {
+            var root = new GameObject("Modelos_Kit").transform;
+            root.SetParent(parent, false);
+            root.localPosition = new Vector3(0f, -20f, 0f);
+            var files = new List<string>();
+            foreach (var p in Parts) if (p.id != "P04") files.Add(p.file);
+            files.Add(FlangeFile);
+            files.AddRange(Distractors);
+            for (int i = 0; i < files.Count; i++)
+            {
+                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{PartsDir}/{files[i]}.prefab");
+                if (prefab == null) { Debug.LogWarning($"[WEG] Modelo do kit não encontrado: {files[i]}"); continue; }
+                var inst = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+                inst.transform.SetParent(root, false);
+                inst.transform.localPosition = new Vector3(i * 0.6f, 0f, 0f);
+            }
+        }
+
+        // ================================================================ teleporte
+        /// <summary>Piso teleportável e duas âncoras: de frente para a bancada e de frente para a linha.</summary>
+        static void BuildTeleport(Transform t)
+        {
+            var floor = GameObject.Find("Sala/Piso");
+            if (floor != null)
+            {
+                var area = floor.AddComponent<TeleportationArea>();
+                area.interactionLayers = TeleportLayerBits;
+            }
+            TeleportAnchor(t, "Ancora_Bancada", new Vector3(0f, 0f, 0.10f), 0f);
+            TeleportAnchor(t, "Ancora_Linha", new Vector3(0f, 0f, -0.28f), 180f);
+        }
+
+        static void TeleportAnchor(Transform parent, string name, Vector3 pos, float yaw)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = Quaternion.Euler(0, yaw, 0);
+            var d = Cyl(go.transform, "Disco", "preto", new Vector3(0, 0.003f, 0), 0.17f, 0.006f, 32, null, false);
+            d.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+            var r = Cyl(go.transform, "Anel", "amarelo", new Vector3(0, 0.0035f, 0), 0.18f, 0.005f, 32, null, false);
+            r.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+            var arrow = Box(go.transform, "Seta", "amarelo", new Vector3(0, 0.0075f, 0.07f), new Vector3(0.04f, 0.004f, 0.13f), 0f, null, false);
+            arrow.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+            var col = go.AddComponent<BoxCollider>();
+            col.center = new Vector3(0, 0.006f, 0);
+            col.size = new Vector3(0.36f, 0.012f, 0.36f);
+            var anchor = go.AddComponent<TeleportationAnchor>();
+            anchor.teleportAnchorTransform = go.transform;
+            anchor.matchOrientation = MatchOrientation.TargetUpAndForward;
+            anchor.interactionLayers = TeleportLayerBits;
+        }
+
         // ================================================================ caixa de peças (direita)
         static void BuildPartsCrate(Transform t)
         {
-            float cx = 1.15f, cz = -0.35f;
+            float cx = 1.15f, cz = 0.02f; // à direita do usuário, no corredor entre a bancada e a linha
             float bw = 0.90f, bd = 0.60f, floorY = 0.50f, rimY = 0.86f, wall = 0.015f;
             // Suporte.
             Box(t, "Suporte_Tampo", "metal", new Vector3(cx, floorY - 0.02f, cz), new Vector3(bw + 0.06f, 0.03f, bd + 0.06f), 0.004f);
@@ -789,7 +1086,7 @@ namespace WEG.W22.EditorTools
         static void BuildShelf(Transform t, Transform parent)
         {
             t.SetParent(parent, false);
-            t.localPosition = new Vector3(RoomX0 + 0.35f, 0, -1.6f);
+            t.localPosition = new Vector3(RoomX0 + 0.35f, 0, -3.3f); // atrás da entrada da esteira
             float len = 2.4f, depth = 0.55f, h = 2.2f;
             for (int i = 0; i < 3; i++)
                 for (int s = -1; s <= 1; s += 2)
@@ -831,7 +1128,7 @@ namespace WEG.W22.EditorTools
             Box(t, "Viga_Aba_Inf", "amarelo", new Vector3(0, y - 0.22f, z), new Vector3(RoomX1 - RoomX0 - 0.5f, 0.03f, 0.3f), 0.004f);
             Box(t, "Cabeceira_E", "metal", new Vector3(RoomX0 + 0.3f, y + 0.12f, z), new Vector3(0.3f, 0.12f, 0.6f), 0.006f);
             Box(t, "Cabeceira_D", "metal", new Vector3(RoomX1 - 0.3f, y + 0.12f, z), new Vector3(0.3f, 0.12f, 0.6f), 0.006f);
-            float hx = -1.4f;
+            float hx = -3.0f; // talha longe do corredor (gancho na altura da cabeça)
             Box(t, "Talha_Carro", "metal", new Vector3(hx, y - 0.3f, z), new Vector3(0.3f, 0.12f, 0.36f), 0.008f);
             Box(t, "Talha_Corpo", "amarelo", new Vector3(hx, y - 0.48f, z), new Vector3(0.24f, 0.26f, 0.26f), 0.02f);
             Cyl(t, "Talha_Motor", "metal", new Vector3(hx + 0.18f, y - 0.48f, z), 0.08f, 0.14f, 14, Quaternion.Euler(0, 0, 90f));
@@ -861,8 +1158,8 @@ namespace WEG.W22.EditorTools
             Box(t, "Placa_EPI", "amarelo", new Vector3(-2.35f, 1.6f, RoomZ1 - 0.005f), new Vector3(0.5f, 0.32f, 0.006f), 0.004f);
             Label(t, "Placa_EPI_Texto", "USE ÓCULOS\nE LUVAS", new Vector3(-2.35f, 1.6f, RoomZ1 - 0.01f), Quaternion.identity, 0.55f,
                 new Color(0.08f, 0.08f, 0.08f), new Vector2(0.48f, 0.3f));
-            Box(t, "Placa_Atencao", "amarelo", new Vector3(RoomX1 - 0.005f, 1.6f, -0.6f), new Vector3(0.006f, 0.32f, 0.5f), 0.004f);
-            Label(t, "Placa_Atencao_Texto", "ATENÇÃO\nCARGA SUSPENSA", new Vector3(RoomX1 - 0.01f, 1.6f, -0.6f), Quaternion.Euler(0, 90f, 0), 0.45f,
+            Box(t, "Placa_Atencao", "amarelo", new Vector3(RoomX1 - 0.005f, 1.6f, -2.3f), new Vector3(0.006f, 0.32f, 0.5f), 0.004f);
+            Label(t, "Placa_Atencao_Texto", "ATENÇÃO\nCARGA SUSPENSA", new Vector3(RoomX1 - 0.01f, 1.6f, -2.3f), Quaternion.Euler(0, 90f, 0), 0.45f,
                 new Color(0.08f, 0.08f, 0.08f), new Vector2(0.48f, 0.3f));
         }
 

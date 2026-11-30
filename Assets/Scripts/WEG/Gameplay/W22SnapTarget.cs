@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace WEG.W22
@@ -37,7 +38,22 @@ namespace WEG.W22
 
         [System.NonSerialized] public W22Part occupant;
 
+        // Registro dos alvos ativos (estações chegam e saem pela esteira em tempo de execução).
+        static readonly List<W22SnapTarget> all = new List<W22SnapTarget>();
+        public static IReadOnlyList<W22SnapTarget> All => all;
+
+        void OnEnable() { if (!all.Contains(this)) all.Add(this); }
+        void OnDisable() { all.Remove(this); }
+
         public Vector3 ExpectedCenter(W22Part part) => transform.position + transform.rotation * part.LocalCenter;
+
+        /// <summary>Pose do pivô da peça quando encaixada aqui (parafuso fica para fora até ser apertado).</summary>
+        public void SnapPose(W22Part part, out Vector3 pos, out Quaternion rot)
+        {
+            rot = transform.rotation;
+            pos = transform.position;
+            if (requiresTightening && part != null) pos += transform.up * part.looseOffset;
+        }
 
         public bool IsCorrectlyOccupied =>
             occupant != null && occupant.partId == partId && (!requiresTightening || occupant.tight);

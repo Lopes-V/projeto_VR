@@ -10,6 +10,7 @@ Gerado por `WEG/Gerar modelos W22 132M`. Medidas em `Assets/Scripts/WEG/W22Dimen
 | P04 | Carcaça com estator bobinado | 2 | 3208 | 1816 | Pintura, Aço, Cobre, Escuro | 0,268 x 0,248 x 0,280 |
 | P05 | Tampa traseira | 3 | 1920 | 1128 | Pintura | 0,248 x 0,248 x 0,025 |
 | P06 | Tampa dianteira | 4 | 2112 | 1224 | Pintura, Aço | 0,248 x 0,253 x 0,040 |
+| P06F | Tampa dianteira com flange FF-265 (B35) | 4 | 2688 | 1200 | Pintura, Aço, Escuro | 0,300 x 0,300 x 0,044 |
 | P07 | Ventilador | 5 | 1152 | 960 | Escuro | 0,212 x 0,202 x 0,022 |
 | P08 | Tampa defletora | 5 | 3968 | 1952 | Pintura | 0,256 x 0,256 x 0,084 |
 | P09 | Base da caixa de ligação | 6 | 704 | 488 | Pintura, Escuro, Alumínio | 0,163 x 0,086 x 0,170 |
@@ -25,6 +26,7 @@ Gerado por `WEG/Gerar modelos W22 132M`. Medidas em `Assets/Scripts/WEG/W22Dimen
 | D07 | Arruela avulsa | - | 256 | 160 | Aço | 0,030 x 0,030 x 0,003 |
 | D08 | Tampa de formato diferente | - | 416 | 272 | Pintura, Escuro | 0,200 x 0,200 x 0,037 |
 
-- Motor montado (P01 a P11 + 19 parafusos P12), LOD0: **21148 triângulos** (orçamento do guia: até 40 000).
-- Todas as peças (motor + distratoras, parafuso contado uma vez), LOD0: 24876 triângulos.
+- Motor montado B3T (P01 a P11 + 19 parafusos P12), LOD0: **21148 triângulos** (orçamento do guia: até 40 000).
+- P06F (tampa dianteira com flange FF-265) é a variante B35T: troca a P06 e usa 4 parafusos na face da flange.
+- Todas as peças (motor + distratoras, parafuso contado uma vez), LOD0: 27564 triângulos.
 - Valores provisórios: ver legenda [SP] e [PROJ] em W22Dimensions.cs. Pintura: azul RAL 5009 (W22 Premium, tabela de cores WEG).

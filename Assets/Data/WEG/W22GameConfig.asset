@@ -24,8 +24,49 @@ MonoBehaviour:
   snapRadius: 0.1
   smallPartSnapRadius: 0.045
   orientationTolerance: 25
+  snapAnimTime: 0.12
   tightenTime: 1.2
-  dataVersion: 2
+  orders:
+  - code: W22 132M 4 polos B3T
+    mounting: 0
+    paintName: Azul RAL 5009
+    paint: {r: 0.18039216, g: 0.34901962, b: 0.47058824, a: 1}
+    notes: "Motor padr\xE3o de cat\xE1logo."
+  - code: W22 132M 4 polos B35T
+    mounting: 1
+    paintName: Azul RAL 5009
+    paint: {r: 0.18039216, g: 0.34901962, b: 0.47058824, a: 1}
+    notes: Cliente vai acoplar o motor pela flange FF-265.
+  - code: W22 132M 4 polos B3T
+    mounting: 0
+    paintName: Cinza RAL 7035
+    paint: {r: 0.79607844, g: 0.8156863, b: 0.8, a: 1}
+    notes: Pintura especial solicitada pelo cliente.
+  - code: W22 132M 4 polos B35T
+    mounting: 1
+    paintName: Cinza RAL 7035
+    paint: {r: 0.79607844, g: 0.8156863, b: 0.8, a: 1}
+    notes: Flange FF-265 e pintura especial.
+  ordersPerShift: 3
+  didacticPanelsEveryMotor: 0
+  conveyorSpeed: 0.7
+  extraScrewsInKit: 2
+  kitIncludesWrongVariant: 1
+  kitDistractors: 1
+  gradeMissingPart: 1.5
+  gradeMissingScrew: 0.25
+  gradeLooseScrew: 0.25
+  gradeOrderError: 0.2
+  gradePlaceError: 0.4
+  motorReferenceTime: 420
+  gradeTimePenaltyPer10s: 0.05
+  approvedMin: 7
+  excellentGradeMin: 9
+  respawnBelowY: 0.12
+  respawnDelay: 2.5
+  paintMaterial: {fileID: 2100000, guid: 0551c34000972564bb550a928555761b, type: 2}
+  ghostMaterial: {fileID: 2100000, guid: 8f36cf456810f1342bc0ee41a346eab2, type: 2}
+  dataVersion: 3
   steps:
   - step: 1
     title: "Prepara\xE7\xE3o do rotor"
@@ -44,9 +85,9 @@ MonoBehaviour:
     explanation: "As tampas fecham a carca\xE7a, alojam os rolamentos e mant\xEAm o rotor centralizado. A tampa traseira fica do lado oposto \xE0 ponta de eixo."
   - step: 4
     title: Tampa dianteira
-    action: "Posicionar a tampa dianteira (lado da ponta de eixo) e fix\xE1-la. Aperte cada parafuso com a chave combinada 13 mm ou o torqu\xEDmetro (ponta no parafuso + gatilho)."
-    parts: "\u2022 Tampa dianteira\n\u2022 4 parafusos\n\u2022 Ferramenta: chave combinada 13 mm ou torqu\xEDmetro"
-    explanation: A tampa dianteira completa o fechamento do conjunto e sustenta o eixo do lado que aciona a carga, mantendo o alinhamento entre rotor e estator.
+    action: "Posicionar a tampa dianteira (lado da ponta de eixo) e fix\xE1-la. No pedido B35T, use a tampa com flange FF-265. Aperte cada parafuso com a chave combinada 13 mm ou o torqu\xEDmetro (ponta no parafuso + gatilho)."
+    parts: "\u2022 Tampa dianteira (B3T) ou tampa dianteira com flange FF-265 (B35T)\n\u2022 4 parafusos\n\u2022 Ferramenta: chave combinada 13 mm ou torqu\xEDmetro"
+    explanation: "A tampa dianteira completa o fechamento do conjunto e sustenta o eixo do lado que aciona a carga, mantendo o alinhamento entre rotor e estator. Na forma construtiva B35, ela tem uma flange (FF-265: furos na circunfer\xEAncia de 265 mm e guia de 230 mm) para o motor ser preso pela face, al\xE9m dos p\xE9s."
   - step: 5
     title: Ventilador e tampa defletora
     action: "Encaixar o ventilador no eixo, no lado traseiro, e depois fixar a tampa defletora. Aperte cada parafuso com a chave combinada 13 mm ou o torqu\xEDmetro (ponta no parafuso + gatilho)."

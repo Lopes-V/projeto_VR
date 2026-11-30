@@ -14,9 +14,12 @@ namespace WEG.W22
     /// </summary>
     public class W22UI : MonoBehaviour
     {
-        [Tooltip("Posição do painel flutuante (acima do motor-base).")]
+        [Tooltip("Posição do painel flutuante quando não há cabeça rastreada.")]
         public Vector3 panelPosition = new Vector3(0f, 1.48f, 1.12f);
         public float panelTilt = 8f;
+        [Tooltip("O painel aparece à frente de onde o usuário está olhando (bancada ou linha).")]
+        public bool panelInFrontOfUser = true;
+        public float panelDistance = 0.95f;
 
         static readonly Color PanelBg = new Color(0.07f, 0.09f, 0.12f, 0.96f);
         static readonly Color Accent = new Color(0.18f, 0.35f, 0.47f, 1f); // azul RAL 5009 clareado
@@ -32,9 +35,12 @@ namespace WEG.W22
         TextMeshProUGUI panelTitle, panelBody;
         readonly List<Button> tabButtons = new List<Button>();
         readonly List<string> tabContents = new List<string>();
-        Button primaryButton;
-        TextMeshProUGUI primaryLabel;
-        Action onPrimary;
+        Button primaryButton, secondaryButton;
+        TextMeshProUGUI primaryLabel, secondaryLabel;
+        Action onPrimary, onSecondary;
+        GameObject toast;
+        TextMeshProUGUI toastText;
+        float toastUntil;
 
         public bool PanelOpen => panel != null && panel.activeSelf;
 
@@ -65,6 +71,16 @@ namespace WEG.W22
             hudScore = NewText("Pontos", hudRoot, "1000", 38, TextMain, TextAlignmentOptions.MidlineRight);
             hudScore.lineSpacing = -25f;
             Place(hudScore.rectTransform, 0.78f, 1f, 0, 20);
+            // Aviso rápido logo abaixo do HUD (etapa concluída, peça devolvida, pedido chegando).
+            var tb = NewImage("Aviso", hudRoot, new Color(0.10f, 0.30f, 0.18f, 0.92f));
+            Anchor(tb.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0, -78), new Vector2(0, -8));
+            toast = tb.gameObject;
+            toastText = NewText("Texto", tb.rectTransform, "", 26, TextMain, TextAlignmentOptions.Center);
+            toastText.enableAutoSizing = true;
+            toastText.fontSizeMin = 16;
+            toastText.fontSizeMax = 26;
+            Stretch(toastText.rectTransform, 12, 4, 12, 4);
+            toast.SetActive(false);
             // Sem colisão com raios: o HUD não é interativo.
             var cg = canvas.gameObject.AddComponent<CanvasGroup>();
             cg.interactable = false;
@@ -79,8 +95,18 @@ namespace WEG.W22
             hudStep.text = step;
         }
 
+        /// <summary>Mensagem curta sob o HUD, some sozinha.</summary>
+        public void Toast(string message, float seconds = 3f)
+        {
+            if (toast == null) return;
+            toastText.text = message;
+            toast.SetActive(true);
+            toastUntil = Time.unscaledTime + seconds;
+        }
+
         void LateUpdate()
         {
+            if (toast != null && toast.activeSelf && Time.unscaledTime > toastUntil) toast.SetActive(false);
             if (head == null || hudRoot == null) return;
             // Segue a cabeça com atraso leve (RNF: evita HUD rigidamente preso à tela).
             var fwd = Vector3.ProjectOnPlane(head.forward, Vector3.up);
@@ -142,11 +168,29 @@ namespace WEG.W22
                 HidePanel();
                 cb?.Invoke();
             });
+
+            secondaryButton = NewButton("Botao_Secundario", rt, "Voltar", 30, TabIdle);
+            Anchor((RectTransform)secondaryButton.transform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-660, 28), new Vector2(-360, 92));
+            secondaryLabel = secondaryButton.GetComponentInChildren<TextMeshProUGUI>();
+            secondaryButton.onClick.AddListener(() =>
+            {
+                var cb = onSecondary;
+                HidePanel();
+                cb?.Invoke();
+            });
         }
 
-        /// <summary>Mostra o painel. tabs = pares (nome da aba, conteúdo); null ou vazio = sem abas.</summary>
-        public void ShowPanel(string title, IList<KeyValuePair<string, string>> tabs, string body, string buttonLabel, Action onButton)
+        /// <summary>
+        /// Mostra o painel. tabs = pares (nome da aba, conteúdo); null ou vazio = sem abas.
+        /// secondaryLabel opcional cria um segundo botão (ex.: "Continuar montando").
+        /// </summary>
+        public void ShowPanel(string title, IList<KeyValuePair<string, string>> tabs, string body, string buttonLabel, Action onButton,
+            string secondaryText = null, Action onSecondaryButton = null)
         {
+            PlacePanel();
+            secondaryButton.gameObject.SetActive(!string.IsNullOrEmpty(secondaryText));
+            secondaryLabel.text = secondaryText ?? "";
+            onSecondary = onSecondaryButton;
             panelTitle.text = title;
             tabContents.Clear();
             for (int i = 0; i < tabButtons.Count; i++)
@@ -171,6 +215,24 @@ namespace WEG.W22
         public void HidePanel()
         {
             if (panel != null) panel.SetActive(false);
+        }
+
+        void PlacePanel()
+        {
+            var rt = panel.GetComponent<RectTransform>();
+            if (!panelInFrontOfUser || head == null)
+            {
+                rt.position = panelPosition;
+                rt.rotation = Quaternion.Euler(panelTilt, 0, 0);
+                return;
+            }
+            var fwd = Vector3.ProjectOnPlane(head.forward, Vector3.up);
+            if (fwd.sqrMagnitude < 1e-4f) fwd = Vector3.forward;
+            fwd.Normalize();
+            var pos = head.position + fwd * panelDistance;
+            pos.y = Mathf.Max(1.0f, head.position.y - 0.12f);
+            rt.position = pos;
+            rt.rotation = Quaternion.LookRotation(fwd, Vector3.up) * Quaternion.Euler(panelTilt, 0, 0);
         }
 
         void SelectTab(int idx)

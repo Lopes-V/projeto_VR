@@ -26,10 +26,16 @@ namespace WEG.W22
             foreach (var mf in GetComponentsInChildren<MeshFilter>(true))
                 if (mf.gameObject.name == "LOD0") { source = mf; break; }
             if (source == null) return;
-            var go = new GameObject("Borda");
-            go.transform.SetParent(source.transform, false);
-            go.AddComponent<MeshFilter>().sharedMesh = source.sharedMesh;
-            outlineRenderer = go.AddComponent<MeshRenderer>();
+            // Cópia de uma peça que já tinha borda: reaproveita em vez de criar outra.
+            var existing = source.transform.Find("Borda");
+            var go = existing != null ? existing.gameObject : new GameObject("Borda");
+            if (existing == null)
+            {
+                go.transform.SetParent(source.transform, false);
+                go.AddComponent<MeshFilter>().sharedMesh = source.sharedMesh;
+            }
+            outlineRenderer = go.GetComponent<MeshRenderer>();
+            if (outlineRenderer == null) outlineRenderer = go.AddComponent<MeshRenderer>();
             var mats = new Material[source.sharedMesh.subMeshCount];
             for (int i = 0; i < mats.Length; i++) mats[i] = outlineMaterial;
             outlineRenderer.sharedMaterials = mats;

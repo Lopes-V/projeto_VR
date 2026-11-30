@@ -94,6 +94,17 @@ namespace WEG.W22
         public const float RearHubR = 0.048f;
         public const int ShieldRibs = 8;
 
+        // ---------- Tampa dianteira com flange FF-265 (forma construtiva B35) ----------
+        // [SP p.10] FF-265 para carcaça 132: LA 12, M 265, N 230, P 300, 4 furos a 45°.
+        public const float FlangeLA = 0.012f;      // espessura da flange
+        public const float FlangeM = 0.265f;       // diâmetro da circunferência dos furos
+        public const float FlangeN = 0.230f;       // diâmetro do encaixe (guia)
+        public const float FlangeP = 0.300f;       // diâmetro externo da flange
+        public const float FlangeHoleD = 0.015f;   // [PROJ] diâmetro dos 4 furos (cota S não lida, VALIDAR)
+        public const float FlangeSpigotT = 0.004f; // [PROJ] altura da guia sobre a face
+        public const float FlangeNeckR = 0.108f;   // [PROJ] pescoço entre o aro de encosto e a flange
+        public const float FlangeBoltR = FlangeM * 0.5f; // [PROJ] parafusos de fixação na mesma circunferência, entre os furos (0°, 90°, 180°, 270°)
+
         // ---------- Ventilador e tampa defletora [PROJ] ----------
         public const float FanZ = -0.361f;
         public const int FanBlades = 10;

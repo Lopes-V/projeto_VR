@@ -1,6 +1,8 @@
 using System.Collections.Generic;
+using TMPro;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.XR.Interaction.Toolkit.Filtering;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using D = WEG.W22.W22Dimensions;
 
@@ -16,6 +18,12 @@ namespace WEG.W22.EditorTools
         const string ConfigPath = "Assets/Data/WEG/W22GameConfig.asset";
         const string OutlineMatPath = "Assets/Materials/WEG/WEG_Outline.mat";
         const string AssembledPath = "Assets/Prefabs/WEG/WEG_W22_132M_Montado.prefab";
+        const string PaintMatPath = "Assets/Materials/WEG/WEG_Paint_Blue.mat";
+        const string GhostMatPath = "Assets/Materials/WEG/WEG_Fantasma_Encaixe.mat";
+        const string LinePath = "Linha_Producao";
+        const string PalletPath = LinePath + "/Palete_Estacao";
+        const string MesaPath = PalletPath + "/Mesa_Giratoria";
+        const string AnchorPath = MesaPath + "/Ponto_MotorBase";
 
         struct AsmRule
         {
@@ -30,6 +38,7 @@ namespace WEG.W22.EditorTools
             { "P01", new AsmRule(2, 1) },
             { "P05", new AsmRule(3, 1) }, { "TampaTraseira", new AsmRule(3, 2) },
             { "P06", new AsmRule(4, 1) }, { "TampaDianteira", new AsmRule(4, 2) },
+            { "P06F", new AsmRule(4, 1) }, { "TampaDianteiraFlange", new AsmRule(4, 2) },
             { "P07", new AsmRule(5, 1) }, { "P08", new AsmRule(5, 2) }, { "TampaDefletora", new AsmRule(5, 3) },
             { "P09", new AsmRule(6, 1) }, { "CaixaBase", new AsmRule(6, 2) }, { "P10", new AsmRule(6, 3) }, { "CaixaTampa", new AsmRule(6, 4) },
             { "P11", new AsmRule(7, 1) },
@@ -46,7 +55,9 @@ namespace WEG.W22.EditorTools
             if (piecesRoot != null) roots.Add(piecesRoot.transform);
             var toolsRoot = GameObject.Find("Ambientacao/Ferramentas_Soltas");
             if (toolsRoot != null) roots.Add(toolsRoot.transform);
-            W22Part rotor = null;
+            var kitRoot = GameObject.Find(LinePath + "/Modelos_Kit");
+            if (kitRoot != null) roots.Add(kitRoot.transform);
+            var rotors = new List<W22Part>(); // rotor da caixa e o modelo do kit
             foreach (var groupRoot in roots)
             {
                 foreach (Transform child in groupRoot)
@@ -65,6 +76,11 @@ namespace WEG.W22.EditorTools
                     rb.angularDamping = 0.35f;
                     // Peças pequenas e leves: detecção contínua para não atravessar a bancada.
                     rb.collisionDetectionMode = mass <= 0.1f ? CollisionDetectionMode.ContinuousDynamic : CollisionDetectionMode.ContinuousSpeculative;
+                    // Pilhas estáveis (caixa e kit): mais iterações e sem "explosão" ao desencavalar.
+                    rb.solverIterations = 12;
+                    rb.solverVelocityIterations = 4;
+                    rb.maxDepenetrationVelocity = 0.8f;
+                    rb.sleepThreshold = 0.01f;
                     var grab = GetOrAdd<XRGrabInteractable>(child.gameObject);
                     // Mão física: a peça segurada colide com bancada e caixa e pode ser arremessada.
                     grab.movementType = XRBaseInteractable.MovementType.VelocityTracking;
@@ -72,12 +88,20 @@ namespace WEG.W22.EditorTools
                     grab.useDynamicAttach = true;
                     grab.retainTransformParent = true;
                     grab.attachEaseInTime = 0.08f;
+                    // Peso: peças pesadas seguem a mão com um pouco de atraso e são arremessadas mais fraco.
+                    float heavy = Mathf.InverseLerp(1f, 8f, mass);
+                    grab.velocityScale = Mathf.Lerp(1f, 0.7f, heavy);
+                    grab.angularVelocityScale = Mathf.Lerp(1f, 0.65f, heavy);
+                    grab.throwVelocityScale = Mathf.Lerp(1.3f, 0.6f, heavy);
+                    grab.throwAngularVelocityScale = Mathf.Lerp(1f, 0.5f, heavy);
+                    // Rotor (8 kg): dá para segurar com as duas mãos.
+                    grab.selectMode = info.partId == "P01" ? InteractableSelectMode.Multiple : InteractableSelectMode.Single;
                     var ol = GetOrAdd<W22Outline>(child.gameObject);
                     ol.outlineMaterial = outline;
                     var part = GetOrAdd<W22Part>(child.gameObject);
                     part.partId = info.partId;
                     part.isDistractor = info.isDistractor;
-                    if (info.partId == "P01") rotor = part;
+                    if (info.partId == "P01") rotors.Add(part);
                     foreach (var def in W22ToolFactory.Tools)
                     {
                         if (def.id != info.partId) continue;
@@ -108,7 +132,7 @@ namespace WEG.W22.EditorTools
                 }
 
             // 3. Pontos de montagem no motor-base (a partir dos marcadores do prefab montado).
-            var anchor = GameObject.Find("Suporte_MotorBase/Ponto_MotorBase");
+            var anchor = GameObject.Find(AnchorPath);
             if (anchor != null)
             {
                 // Carcaça fixa com colisor côncavo (o furo do estator existe para a física).
@@ -144,11 +168,36 @@ namespace WEG.W22.EditorTools
                     go.transform.localPosition = m.localPosition;
                     go.transform.localRotation = m.localRotation;
                     AddTarget(go, id, rule, id == "P12" ? config.smallPartSnapRadius : config.snapRadius);
+                    // Tampa dianteira: padrão (B3T) ou com flange (B35T), cada uma com seus parafusos.
+                    if (key == "P06" || key == "TampaDianteira") go.AddComponent<W22VariantOnly>().mounting = W22Mounting.B3T;
+                    if (key == "P06F" || key == "TampaDianteiraFlange") go.AddComponent<W22VariantOnly>().mounting = W22Mounting.B35T;
                 }
             }
 
+            // 3b. Mesa giratória, palete e botão de envio.
+            var mesa = GameObject.Find(MesaPath);
+            if (mesa != null)
+            {
+                var mrb = GetOrAdd<Rigidbody>(mesa);
+                mrb.isKinematic = true;
+                mrb.useGravity = false;
+                var inter = GetOrAdd<XRSimpleInteractable>(mesa);
+                inter.interactionLayers = 1;
+                inter.colliders.Clear();
+                foreach (Transform c in mesa.transform)
+                    if (c.name.StartsWith("Manopla_")) inter.colliders.Add(c.GetComponent<SphereCollider>());
+                GetOrAdd<W22Turntable>(mesa);
+            }
+            var pallet = GameObject.Find(PalletPath);
+            if (pallet != null)
+            {
+                var prb = GetOrAdd<Rigidbody>(pallet);
+                prb.isKinematic = true;
+                prb.useGravity = false;
+            }
+
             // 4. Alvos presos ao rotor: rolamentos (etapa 1) e chaveta (etapa 7) acompanham o rotor.
-            if (rotor != null)
+            foreach (var rotor in rotors)
             {
                 AddRotorTarget(rotor.transform, "P02", new Vector3(0, 0, D.DeBearingZ), config.snapRadius);
                 AddRotorTarget(rotor.transform, "P03", new Vector3(0, 0, D.NdeBearingZ), config.snapRadius);
@@ -161,6 +210,48 @@ namespace WEG.W22.EditorTools
             var mgr = mgrGo.AddComponent<W22GameManager>();
             mgr.config = config;
             mgr.ui = ui;
+
+            // 6. Linha de produção: esteira, inspeção, botão, kit e caixa de devolução.
+            var lineGo = GameObject.Find(LinePath);
+            if (lineGo != null)
+            {
+                var line = GetOrAdd<W22ProductionLine>(lineGo);
+                line.entrancePoint = lineGo.transform.Find("Ponto_Entrada");
+                line.stationPoint = lineGo.transform.Find("Ponto_Estacao");
+                line.inspectionPoint = lineGo.transform.Find("Ponto_Inspecao");
+                line.exitPoint = lineGo.transform.Find("Ponto_Saida");
+                var belt = lineGo.transform.Find("Esteira/Lona");
+                line.belts = belt != null ? new[] { belt.GetComponent<Renderer>() } : new Renderer[0];
+                line.beltTextureMeters = 0.5f;
+                line.speed = config.conveyorSpeed;
+                var gate = lineGo.transform.Find("Inspecao_Qualidade");
+                if (gate != null)
+                {
+                    line.screen = gate.Find("Tela/Tela_Texto")?.GetComponent<TextMeshPro>();
+                    line.scanBar = gate.Find("Barra_Scan");
+                    line.statusLamp = gate.Find("Lampada")?.GetComponent<Renderer>();
+                }
+                mgr.line = line;
+                mgr.stationPallet = pallet;
+                var kit = lineGo.transform.Find("Modelos_Kit");
+                mgr.kitTemplates = kit;
+
+                var cap = lineGo.transform.Find("Console_Estacao/Tampo/Botao_Enviar");
+                if (cap != null)
+                {
+                    var inter = GetOrAdd<XRSimpleInteractable>(cap.gameObject);
+                    inter.interactionLayers = 1;
+                    GetOrAdd<XRPokeFilter>(cap.gameObject);
+                    var btn = GetOrAdd<W22DispatchButton>(cap.gameObject);
+                    btn.manager = mgr;
+                    btn.capRenderer = cap.GetComponent<Renderer>();
+                    mgr.dispatchButton = btn;
+                }
+                // Modelos do kit ficam desligados: o gerenciador faz cópias para cada pedido.
+                if (kit != null) kit.gameObject.SetActive(false);
+            }
+            var crateArea = GameObject.Find("Caixa_Pecas/Area_Spawn");
+            if (crateArea != null) mgr.crateArea = crateArea.GetComponent<BoxCollider>();
         }
 
         // ---------------------------------------------------------------- física
@@ -169,7 +260,7 @@ namespace WEG.W22.EditorTools
             switch (id)
             {
                 case "P01": return 8f;    case "P02": return 0.9f; case "P03": return 0.6f;
-                case "P05": return 2.5f;  case "P06": return 3f;   case "P07": return 0.3f;
+                case "P05": return 2.5f;  case "P06": return 3f;   case "P06F": return 4f;  case "P07": return 0.3f;
                 case "P08": return 1.5f;  case "P09": return 1.2f; case "P10": return 0.6f;
                 case "P11": return 0.05f; case "P12": return 0.03f;
                 case "D01": return 1.2f;  case "D02": return 1.5f; case "D03": return 0.6f;
@@ -248,7 +339,7 @@ namespace WEG.W22.EditorTools
             // Posição correta: orientação conforme a simetria de cada peça.
             switch (id)
             {
-                case "P01": case "P05": case "P06": case "P07": case "P08":
+                case "P01": case "P05": case "P06": case "P06F": case "P07": case "P08":
                     t.orientation = W22OrientationRule.Axis; t.axis = Vector3.forward; break;     // eixo do motor, sentido importa
                 case "P02": case "P03": case "P11":
                     t.orientation = W22OrientationRule.AxisFlip; t.axis = Vector3.forward; break; // simétricas de frente e verso
@@ -278,20 +369,91 @@ namespace WEG.W22.EditorTools
             return mat;
         }
 
+        /// <summary>Material translúcido (URP Unlit transparente) da prévia de encaixe.</summary>
+        static Material EnsureGhostMaterial()
+        {
+            var sh = Shader.Find("Universal Render Pipeline/Unlit");
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(GhostMatPath);
+            if (mat == null)
+            {
+                mat = new Material(sh);
+                AssetDatabase.CreateAsset(mat, GhostMatPath);
+            }
+            mat.shader = sh;
+            mat.SetColor("_BaseColor", new Color(0.75f, 0.92f, 1f, 0.32f));
+            mat.SetFloat("_Surface", 1f);          // transparente
+            mat.SetFloat("_Blend", 0f);            // alfa
+            mat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            mat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            mat.SetFloat("_SrcBlendAlpha", (float)UnityEngine.Rendering.BlendMode.One);
+            mat.SetFloat("_DstBlendAlpha", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            mat.SetFloat("_ZWrite", 0f);
+            mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            mat.SetOverrideTag("RenderType", "Transparent");
+            mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            mat.enableInstancing = true;
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        static W22OrderSpec Order(string code, W22Mounting mounting, string paintName, Color paint, string notes)
+        {
+            return new W22OrderSpec { code = code, mounting = mounting, paintName = paintName, paint = paint, notes = notes };
+        }
+
         static W22GameConfig EnsureConfig()
         {
-            const int CurrentDataVersion = 2;
+            const int CurrentDataVersion = 3;
             var cfg = AssetDatabase.LoadAssetAtPath<W22GameConfig>(ConfigPath);
+            if (cfg != null)
+            {
+                // Materiais sempre religados (o gerador pode recriá-los).
+                cfg.paintMaterial = AssetDatabase.LoadAssetAtPath<Material>(PaintMatPath);
+                cfg.ghostMaterial = EnsureGhostMaterial();
+                EditorUtility.SetDirty(cfg);
+            }
             if (cfg != null && cfg.dataVersion >= CurrentDataVersion) return cfg; // preserva ajustes feitos pela equipe
             bool create = cfg == null;
             if (create)
             {
                 EnsureFolder("Assets/Data/WEG");
                 cfg = ScriptableObject.CreateInstance<W22GameConfig>();
+                cfg.paintMaterial = AssetDatabase.LoadAssetAtPath<Material>(PaintMatPath);
+                cfg.ghostMaterial = EnsureGhostMaterial();
             }
             cfg.dataVersion = CurrentDataVersion;
             cfg.orientationTolerance = 25f;
             cfg.tightenTime = 1.2f;
+            cfg.snapAnimTime = 0.12f;
+
+            // Linha de produção [PROJ]: pedidos didáticos do W22 132M 4 polos.
+            // Azul RAL 5009 = padrão W22 [WEG]; cinza RAL 7035 = pintura especial a pedido do cliente (sRGB aproximado).
+            var blue = new Color(46f / 255f, 89f / 255f, 120f / 255f);
+            var grey = new Color(203f / 255f, 208f / 255f, 204f / 255f);
+            cfg.orders = new[]
+            {
+                Order("W22 132M 4 polos B3T", W22Mounting.B3T, "Azul RAL 5009", blue, "Motor padrão de catálogo."),
+                Order("W22 132M 4 polos B35T", W22Mounting.B35T, "Azul RAL 5009", blue, "Cliente vai acoplar o motor pela flange FF-265."),
+                Order("W22 132M 4 polos B3T", W22Mounting.B3T, "Cinza RAL 7035", grey, "Pintura especial solicitada pelo cliente."),
+                Order("W22 132M 4 polos B35T", W22Mounting.B35T, "Cinza RAL 7035", grey, "Flange FF-265 e pintura especial."),
+            };
+            cfg.ordersPerShift = 3;
+            cfg.didacticPanelsEveryMotor = false;
+            cfg.conveyorSpeed = 0.7f;
+            cfg.extraScrewsInKit = 2;
+            cfg.kitIncludesWrongVariant = true;
+            cfg.kitDistractors = 1;
+            cfg.gradeMissingPart = 1.5f;
+            cfg.gradeMissingScrew = 0.25f;
+            cfg.gradeLooseScrew = 0.25f;
+            cfg.gradeOrderError = 0.2f;
+            cfg.gradePlaceError = 0.4f;
+            cfg.motorReferenceTime = 420f;
+            cfg.gradeTimePenaltyPer10s = 0.05f;
+            cfg.approvedMin = 7f;
+            cfg.excellentGradeMin = 9f;
+            cfg.respawnBelowY = 0.12f;
+            cfg.respawnDelay = 2.5f;
             const string Tighten = " Aperte cada parafuso com a chave combinada 13 mm ou o torquímetro (ponta no parafuso + gatilho).";
             cfg.steps = new[]
             {
@@ -304,9 +466,9 @@ namespace WEG.W22.EditorTools
                 Step(3, "Tampa traseira", "Posicionar a tampa traseira e fixá-la com os parafusos.",
                     "• Tampa traseira\n• 4 parafusos",
                     "As tampas fecham a carcaça, alojam os rolamentos e mantêm o rotor centralizado. A tampa traseira fica do lado oposto à ponta de eixo."),
-                Step(4, "Tampa dianteira", "Posicionar a tampa dianteira (lado da ponta de eixo) e fixá-la.",
-                    "• Tampa dianteira\n• 4 parafusos",
-                    "A tampa dianteira completa o fechamento do conjunto e sustenta o eixo do lado que aciona a carga, mantendo o alinhamento entre rotor e estator."),
+                Step(4, "Tampa dianteira", "Posicionar a tampa dianteira (lado da ponta de eixo) e fixá-la. No pedido B35T, use a tampa com flange FF-265.",
+                    "• Tampa dianteira (B3T) ou tampa dianteira com flange FF-265 (B35T)\n• 4 parafusos",
+                    "A tampa dianteira completa o fechamento do conjunto e sustenta o eixo do lado que aciona a carga, mantendo o alinhamento entre rotor e estator. Na forma construtiva B35, ela tem uma flange (FF-265: furos na circunferência de 265 mm e guia de 230 mm) para o motor ser preso pela face, além dos pés."),
                 Step(5, "Ventilador e tampa defletora", "Encaixar o ventilador no eixo, no lado traseiro, e depois fixar a tampa defletora.",
                     "• Ventilador\n• Tampa defletora\n• 3 parafusos",
                     "O ventilador gira com o eixo e empurra ar sobre a carcaça para resfriar o motor. A tampa defletora protege o ventilador e direciona o fluxo de ar pelas aletas da carcaça."),

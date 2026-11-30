@@ -78,6 +78,13 @@ Contagem uma vez por tentativa de encaixe, não contínua (seção 7 do document
 - O documento marca a sequência como didática; a ordem industrial real não foi encontrada em fonte pública. Validar com o manual de IOM da WEG.
 - Olhais e V-ring duplo não entram: na linha Prime só a partir da 225S/M [WEG]. Para o 132M padrão a pesquisa não confirmou.
 
+## 7b. Linha de produção e variantes (atualização de 30/11/2026)
+- O 1º motor usa as peças organizadas na bancada; os seguintes chegam pela esteira num palete com mesa giratória e caixa de kit.
+- Pedidos (configuráveis em `W22GameConfig.orders`): B3T azul RAL 5009 (padrão), B35T azul, B3T cinza RAL 7035, B35T cinza. RAL 7035 é pintura a pedido do cliente [PROJ, sRGB aproximado].
+- **P06F, tampa dianteira com flange FF-265 (B35T)**: LA 12, M 265, N 230, P 300, 4 furos a 45° [SP p.10]. Diâmetro dos furos (S) não lido: 15 mm [PROJ, VALIDAR]. Fixação na carcaça por 4 parafusos na face da flange, na circunferência M, a 0/90/180/270° (entre os furos) [PROJ]. A flange passa 18 mm abaixo da base dos pés (P/2 = 150 > H = 132), por isso o motor fica sobre calços de 35 mm na mesa.
+- O kit de cada pedido traz também a tampa da outra forma construtiva e 1 distratora sorteada (teste de identificação), mais 2 parafusos sobrando.
+- Nota do motor na inspeção (0 a 10): peça faltando ou errada −1,5; parafuso faltando ou solto −0,25; tentativa fora de ordem −0,2; em local errado −0,4; −0,05 a cada 10 s acima de 7 min. Aprovado a partir de 7, excelente a partir de 9 [PROJ, ajustável].
+
 ## 8. O que ainda bloqueia fidelidade total
 - Cor do W22 padrão (RAL/Munsell), número e altura das aletas, diâmetro externo da carcaça, L total, medidas da caixa de ligação e da placa: só no catálogo padrão (PDF de 13,4 MB ainda não baixado).
 - Sem esses dados, o modelo usa valores [PROJ] e o revisor registra cada um como pendência, não como erro.

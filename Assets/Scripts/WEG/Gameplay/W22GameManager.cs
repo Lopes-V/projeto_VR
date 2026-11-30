@@ -1,4 +1,9 @@
+using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
@@ -6,49 +11,117 @@ using UnityEngine.XR.Interaction.Toolkit.Interactors;
 namespace WEG.W22
 {
     /// <summary>
-    /// Máquina de estados do simulador (seção 10): Início, Organização, Montagem, Painel, Resultado.
+    /// Máquina de estados do simulador (seção 10): Início, Organização, Montagem, Envio, Resultado.
     /// Valida peça, local e ordem a cada encaixe (RF09), aplica bordas (seção 6), pontuação e tempo (seção 7).
+    /// Linha de produção: o 1º motor é montado com as peças organizadas na bancada; ao enviar, o motor
+    /// passa pela inspeção (nota 0 a 10) e o próximo pedido chega pela esteira com o seu kit.
     /// </summary>
     public class W22GameManager : MonoBehaviour
     {
-        public enum Phase { Start, Organization, Assembly, Result }
+        public enum Phase { Start, Organization, Assembly, ReadyToShip, Shipping, Result }
 
         public W22GameConfig config;
         public W22UI ui;
-        [Tooltip("Desliga andar e girar pelo joystick (RNF de conforto: sem locomoção artificial).")]
+
+        [Header("Linha de produção")]
+        public W22ProductionLine line;
+        [Tooltip("Palete do 1º pedido, já na estação de montagem.")]
+        public GameObject stationPallet;
+        [Tooltip("Modelos (inativos) das peças usadas para montar os kits.")]
+        public Transform kitTemplates;
+        [Tooltip("Caixa de peças: destino das peças que caem no chão.")]
+        public BoxCollider crateArea;
+        public W22DispatchButton dispatchButton;
+
+        [Tooltip("Desliga andar e girar contínuos pelo joystick (conforto). Teleporte e giro por passos continuam.")]
         public bool disableJoystickLocomotion = true;
         [Tooltip("Embaralha a posição das peças na caixa a cada partida (RF01).")]
         public bool shuffleCrate = true;
+        [Tooltip("Mostra a prévia translúcida de onde a peça na mão vai encaixar.")]
+        public bool snapPreview = true;
 
         public Phase CurrentPhase { get; private set; } = Phase.Start;
         public int CurrentStep { get; private set; }
 
-        readonly List<W22Part> parts = new List<W22Part>();
+        /// <summary>Um motor da linha (pedido): palete, estação, rotor do kit, erros e nota.</summary>
+        class Run
+        {
+            public int index;
+            public W22OrderSpec spec;
+            public GameObject pallet;
+            public Transform station;
+            public W22Turntable turntable;
+            public BoxCollider kitArea, screwArea, palletBase;
+            public TextMeshPro label;
+            public W22Part rotor;
+            public float startTime = -1f, endTime;
+            public int orderErrors, placeErrors;
+            public float grade;
+            public string verdict, report;
+            public int pointsLost;
+        }
+
+        readonly List<Run> runs = new List<Run>();
+        Run run;
+
         readonly List<W22SnapTarget> orgTargets = new List<W22SnapTarget>();
         readonly List<W22SnapTarget> asmTargets = new List<W22SnapTarget>();
+        readonly Dictionary<string, W22Part> templates = new Dictionary<string, W22Part>();
+        readonly Dictionary<string, Material> paintCache = new Dictionary<string, Material>();
+        readonly Dictionary<W22Part, GameObject> ghosts = new Dictionary<W22Part, GameObject>();
+        readonly Dictionary<W22Part, float> fallTimers = new Dictionary<W22Part, float>();
+        readonly List<W22Part> scratch = new List<W22Part>();
 
+        GameObject stationTemplate;
+        Quaternion palletRotation;
         float elapsed;
-        bool timerRunning;
-        int orderErrors, placeErrors;
+        bool timerRunning, stepCompleting;
+        int orderErrors, placeErrors, inspectionPointsLost;
         AudioSource audioSource;
         AudioClip okClip, errClip, stepClip;
 
-        static readonly string[] LocomotionTypes =
+        static readonly string[] SmoothLocomotion =
         {
-            "ContinuousMoveProvider", "DynamicMoveProvider", "ContinuousTurnProvider", "SnapTurnProvider",
-            "TeleportationProvider", "GrabMoveProvider", "TwoHandedGrabMoveProvider", "ClimbProvider"
+            "ContinuousMoveProvider", "DynamicMoveProvider", "ContinuousTurnProvider",
+            "GrabMoveProvider", "TwoHandedGrabMoveProvider", "ClimbProvider"
         };
 
+        static readonly Dictionary<string, string> PartNames = new Dictionary<string, string>
+        {
+            { "P01", "Rotor com eixo" }, { "P02", "Rolamento dianteiro 6308-ZZ" }, { "P03", "Rolamento traseiro 6207-ZZ" },
+            { "P05", "Tampa traseira" }, { "P06", "Tampa dianteira" }, { "P06F", "Tampa dianteira com flange FF-265" },
+            { "P07", "Ventilador" }, { "P08", "Tampa defletora" }, { "P09", "Base da caixa de ligação" },
+            { "P10", "Tampa da caixa de ligação" }, { "P11", "Chaveta" }, { "P12", "Parafuso" },
+        };
+
+        static string NameOf(string id) => PartNames.TryGetValue(id, out var n) ? n : id;
+        int ShiftCount => Mathf.Max(1, config.ordersPerShift);
+        bool Assembling => CurrentPhase == Phase.Assembly || CurrentPhase == Phase.ReadyToShip;
+
+        // ================================================================ início
         void Start()
         {
-            parts.AddRange(FindObjectsByType<W22Part>(FindObjectsInactive.Exclude));
-            foreach (var t in FindObjectsByType<W22SnapTarget>(FindObjectsInactive.Include))
-                (t.assembly ? asmTargets : orgTargets).Add(t);
-            // Física no ritmo do Quest (72 Hz): peças seguradas e arremessos mais suaves.
+            // Física no ritmo do Quest (72 Hz) e mais estável para pilhas de peças (caixa e kit).
             Time.fixedDeltaTime = 1f / 72f;
-            var baseAnchor = GameObject.Find("Suporte_MotorBase/Ponto_MotorBase");
-            if (baseAnchor != null) assemblyColliders.AddRange(baseAnchor.GetComponentsInChildren<Collider>());
-            foreach (var p in parts)
+            Physics.defaultSolverIterations = Mathf.Max(Physics.defaultSolverIterations, 10);
+            Physics.defaultSolverVelocityIterations = Mathf.Max(Physics.defaultSolverVelocityIterations, 4);
+            Physics.defaultMaxDepenetrationVelocity = 1.5f;
+
+            // Modelo do palete da estação, guardado antes de qualquer encaixe (cada pedido novo é uma cópia).
+            var hidden = new GameObject("Modelos_Runtime").transform;
+            hidden.SetParent(transform, false);
+            hidden.gameObject.SetActive(false);
+            if (stationPallet != null)
+            {
+                palletRotation = stationPallet.transform.rotation;
+                stationTemplate = Instantiate(stationPallet, hidden);
+                stationTemplate.name = "Modelo_Palete";
+            }
+            if (kitTemplates != null)
+                foreach (var p in kitTemplates.GetComponentsInChildren<W22Part>(true))
+                    if (!templates.ContainsKey(p.partId)) templates[p.partId] = p;
+
+            foreach (var p in W22Part.All)
             {
                 p.Bind(this);
                 p.Body.isKinematic = false; // peças com física desde o início (reagem ao serem tocadas)
@@ -58,16 +131,28 @@ namespace WEG.W22
                 if (tool != null) tool.Bind(this);
             }
             if (shuffleCrate) DropIntoCrate();
-            if (disableJoystickLocomotion) DisableLocomotion();
+            if (disableJoystickLocomotion) ConfigureLocomotion();
             BuildAudio();
+
+            // 1º pedido: já está na estação; as peças são as da bancada.
+            if (stationPallet != null)
+            {
+                run = NewRun(0, stationPallet);
+                foreach (var p in W22Part.All)
+                    if (p.partId == "P01") { run.rotor = p; break; }
+                ApplyOrder(run);
+                foreach (var p in W22Part.All) if (!p.isDistractor && !p.IsTool) Repaint(p.gameObject, run.spec);
+                if (run.turntable != null) run.turntable.SetInteractable(false);
+            }
+            CacheTargets();
 
             var cam = Camera.main;
             ui.Build(cam != null ? cam.transform : null);
             ui.ShowPanel("Montagem do Motor WEG W22", null,
-                "<b>1. Organize a oficina:</b> pendure cada ferramenta (sobre o armário vermelho) na sua silhueta do painel e coloque cada peça do motor (caixa amarela e bandeja de parafusos) na sua silhueta da bancada. Cuidado: há peças que não pertencem ao motor.\n\n" +
-                "<b>2. Monte o motor:</b> encaixe cada peça na posição e na orientação corretas e aperte os parafusos com a <b>chave combinada 13 mm</b> ou o <b>torquímetro</b>: encoste a ponta no parafuso e segure o gatilho.\n" +
-                "<color=#3BE65A>verde</color> correto · <color=#FFD21A>amarela</color> fora de ordem · <color=#F2261A>vermelha</color> local ou posição errada · <color=#33BFFF>azul</color> falta apertar\n\n" +
-                "Grip: pegar e soltar. Gatilho: usar a ferramenta. O cronômetro começa no primeiro toque.",
+                "<b>1. Organize a oficina:</b> pendure cada ferramenta (sobre o armário vermelho) na sua silhueta do painel e coloque cada peça do motor (caixa amarela e bandeja de parafusos) na sua silhueta da bancada. Há peças que não pertencem ao motor.\n\n" +
+                "<b>2. Linha de produção:</b> monte o motor na estação da esteira, atrás de você. Gire a mesa pelas manoplas amarelas, aperte os parafusos com a <b>chave 13 mm</b> ou o <b>torquímetro</b> e aperte <b>ENVIAR MOTOR</b>. A inspeção dá a nota e o próximo pedido chega pela esteira.\n" +
+                "<color=#3BE65A>verde</color> correto · <color=#FFD21A>amarela</color> fora de ordem · <color=#F2261A>vermelha</color> errado · <color=#33BFFF>azul</color> falta apertar\n\n" +
+                "Grip: pegar (rotor: dá para usar as duas mãos). Gatilho: ferramenta. Analógico para a frente: teleporte.",
                 "Iniciar", BeginOrganization);
             RefreshHud();
         }
@@ -76,67 +161,248 @@ namespace WEG.W22
         {
             bool paused = config.pauseTimerOnPanel && ui.PanelOpen;
             if (timerRunning && !paused) elapsed += Time.deltaTime;
+            UpdateGhosts();
+            UpdateRecovery(Time.deltaTime);
             RefreshHud();
+        }
+
+        // ================================================================ pedidos
+        Run NewRun(int index, GameObject pallet)
+        {
+            var r = new Run { index = index, spec = config.GetOrder(index), pallet = pallet };
+            r.turntable = pallet.GetComponentInChildren<W22Turntable>(true);
+            r.station = r.turntable != null ? r.turntable.transform : pallet.transform;
+            r.kitArea = FindDeep(pallet.transform, "Kit_Area")?.GetComponent<BoxCollider>();
+            r.screwArea = FindDeep(pallet.transform, "Kit_Parafusos")?.GetComponent<BoxCollider>();
+            r.palletBase = FindDeep(pallet.transform, "Base_Palete")?.GetComponent<BoxCollider>();
+            r.label = FindDeep(pallet.transform, "Etiqueta_Pedido")?.GetComponent<TextMeshPro>();
+            runs.Add(r);
+            return r;
+        }
+
+        /// <summary>Forma construtiva (pontos de encaixe da variante), pintura e etiqueta do pedido.</summary>
+        void ApplyOrder(Run r)
+        {
+            foreach (var v in r.pallet.GetComponentsInChildren<W22VariantOnly>(true))
+                v.gameObject.SetActive(v.mounting == r.spec.mounting);
+            Repaint(r.pallet, r.spec);
+            if (r.label != null)
+                r.label.text = $"PEDIDO {r.index + 1}/{ShiftCount}\n<size=70%>{r.spec.code} · {r.spec.paintName}</size>";
+        }
+
+        Material PaintFor(W22OrderSpec spec)
+        {
+            var baseMat = config.paintMaterial;
+            if (baseMat == null) return null;
+            var c = baseMat.HasProperty("_BaseColor") ? baseMat.GetColor("_BaseColor") : baseMat.color;
+            if (Mathf.Abs(c.r - spec.paint.r) + Mathf.Abs(c.g - spec.paint.g) + Mathf.Abs(c.b - spec.paint.b) < 0.02f) return baseMat;
+            if (paintCache.TryGetValue(spec.paintName, out var m) && m != null) return m;
+            m = new Material(baseMat) { name = $"WEG_Pintura_{spec.paintName}" };
+            m.SetColor("_BaseColor", spec.paint);
+            m.SetColor("_Color", spec.paint);
+            paintCache[spec.paintName] = m;
+            return m;
+        }
+
+        void Repaint(GameObject root, W22OrderSpec spec)
+        {
+            var mat = PaintFor(spec);
+            if (mat == null || mat == config.paintMaterial) return;
+            foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+            {
+                var mats = r.sharedMaterials;
+                bool changed = false;
+                for (int i = 0; i < mats.Length; i++)
+                    if (mats[i] == config.paintMaterial) { mats[i] = mat; changed = true; }
+                if (changed) r.sharedMaterials = mats;
+            }
         }
 
         // ================================================================ fases
         void BeginOrganization()
         {
             CurrentPhase = Phase.Organization;
-            foreach (var p in parts) if (p.Grab != null) p.Grab.enabled = true;
+            foreach (var p in W22Part.All) if (p.Grab != null) p.Grab.enabled = true;
             RefreshHud();
         }
 
         void BeginAssembly()
         {
+            var info = config.GetStep(1);
+            Play(stepClip);
             CurrentPhase = Phase.Assembly;
             CurrentStep = 1;
-            foreach (var p in parts) if (p.state == W22PartState.Correct) p.SetState(W22PartState.None);
-            var info = config.GetStep(1);
+            foreach (var p in W22Part.All) if (p.state == W22PartState.Correct) p.SetState(W22PartState.None);
+            StartAssembly(run);
             ui.ShowPanel("Organização concluída!", null,
-                "Ferramentas no painel e peças na bancada.\n\nAgora monte o motor no suporte à sua frente, etapa por etapa. Pegue a chave 13 mm ou o torquímetro no painel quando for apertar os parafusos.\n\n" +
+                "Ferramentas no painel e peças na bancada.\n\nAgora vire-se para a <b>estação da linha</b> (ou use o teleporte) e monte o 1º motor, etapa por etapa. " +
+                "Gire a mesa pelas manoplas amarelas para alcançar o lado traseiro. Ao terminar, aperte <b>ENVIAR MOTOR</b> no console.\n\n" +
                 $"<b>Etapa 1 · {info?.title}</b>\n{info?.action}",
                 "Começar montagem", null);
-            Play(stepClip);
+        }
+
+        void StartAssembly(Run r)
+        {
+            run = r;
+            CurrentPhase = Phase.Assembly;
+            CurrentStep = 1;
+            stepCompleting = false;
+            r.startTime = elapsed;
+            if (r.turntable != null) r.turntable.SetInteractable(true);
+            if (dispatchButton != null) dispatchButton.SetReady(false);
+            CacheTargets();
+            Reevaluate();
             RefreshHud();
         }
 
         void CompleteStep()
         {
+            if (stepCompleting) return;
+            stepCompleting = true;
             var info = config.GetStep(CurrentStep);
             Play(stepClip);
-            var tabs = new List<KeyValuePair<string, string>>
-            {
-                new KeyValuePair<string, string>("Resumo da etapa", info != null ? $"<b>O que foi feito</b>\n{info.action}" : ""),
-                new KeyValuePair<string, string>("Peças envolvidas", info != null ? info.parts : ""),
-                new KeyValuePair<string, string>("Explicação", info != null ? info.explanation : ""),
-            };
             bool last = CurrentStep >= LastStep();
-            ui.ShowPanel($"Etapa {CurrentStep} concluída · {info?.title}", tabs, null, last ? "Ver resultado" : "Próxima etapa", () =>
+            Action advance = () =>
             {
+                stepCompleting = false;
                 foreach (var t in asmTargets)
                     if (t.step == CurrentStep && t.occupant != null) t.occupant.SetState(W22PartState.None);
-                if (last) Finish();
+                if (last) ReadyToShip();
                 else
                 {
                     CurrentStep++;
                     Reevaluate();
+                    if (StepDone(CurrentStep)) CompleteStep(); // etapa seguinte já pronta (montada fora de ordem)
                 }
-            });
+            };
+            if (run.index == 0 || config.didacticPanelsEveryMotor)
+            {
+                var tabs = new List<KeyValuePair<string, string>>
+                {
+                    new KeyValuePair<string, string>("Resumo da etapa", info != null ? $"<b>O que foi feito</b>\n{info.action}" : ""),
+                    new KeyValuePair<string, string>("Peças envolvidas", info != null ? info.parts : ""),
+                    new KeyValuePair<string, string>("Explicação", info != null ? info.explanation : ""),
+                };
+                ui.ShowPanel($"Etapa {CurrentStep} concluída · {info?.title}", tabs, null, last ? "Concluir montagem" : "Próxima etapa", advance);
+            }
+            else
+            {
+                ui.Toast($"Etapa {CurrentStep} concluída · {info?.title}", 2.5f);
+                StartCoroutine(After(0.6f, advance));
+            }
+        }
+
+        void ReadyToShip()
+        {
+            CurrentPhase = Phase.ReadyToShip;
+            if (dispatchButton != null) dispatchButton.SetReady(true);
+            ui.Toast("Motor montado! Aperte ENVIAR MOTOR no console da estação.", 5f);
+            RefreshHud();
+        }
+
+        /// <summary>Chamado pelo botão do console. Com o motor incompleto, pede confirmação.</summary>
+        public void RequestDispatch()
+        {
+            if (!Assembling || ui.PanelOpen || run == null) return;
+            CacheTargets();
+            if (CurrentPhase == Phase.ReadyToShip) { Dispatch(); return; }
+            Inspect(run, false, out var summary);
+            Play(errClip);
+            ui.ShowPanel("Enviar o motor agora?", null,
+                "A montagem ainda não terminou. A inspeção vai descontar da nota cada item faltando, errado ou solto:\n\n" + summary,
+                "Enviar mesmo assim", Dispatch, "Continuar montando", null);
+        }
+
+        void Dispatch()
+        {
+            if (!Assembling) return;
+            CurrentPhase = Phase.Shipping;
+            if (dispatchButton != null) dispatchButton.SetReady(false);
+            CacheTargets();
+            run.endTime = elapsed;
+            Inspect(run, true, out _);
+            FreezeOutgoing(run);
+            StartCoroutine(ShipRoutine(run));
+            RefreshHud();
+        }
+
+        IEnumerator ShipRoutine(Run r)
+        {
+            if (r.turntable != null) r.turntable.SetInteractable(false);
+            ui.Toast($"Motor do pedido {r.index + 1} a caminho da inspeção...", 3f);
+            if (line != null && line.inspectionPoint != null)
+            {
+                yield return line.MoveTo(r.pallet.transform, line.inspectionPoint.position);
+                yield return line.Scan(2f);
+            }
+            bool ok = r.grade >= config.approvedMin;
+            if (line != null)
+                line.SetScreen($"PEDIDO {r.index + 1} · NOTA {Fmt(r.grade)}\n<size=60%>{r.verdict.ToUpperInvariant()}</size>",
+                    ok ? W22ProductionLine.Approved : W22ProductionLine.Rejected);
+            Play(ok ? stepClip : errClip);
+            bool last = r.index + 1 >= ShiftCount;
+            ui.ShowPanel($"Inspeção de qualidade · Pedido {r.index + 1}/{ShiftCount}", null, r.report,
+                last ? "Ver resultado do turno" : "Receber próximo pedido", last ? (Action)Finish : NextOrder);
+            if (line != null && line.exitPoint != null)
+            {
+                yield return new WaitForSeconds(0.8f);
+                yield return line.MoveTo(r.pallet.transform, line.exitPoint.position);
+            }
+            if (r.pallet != null) Destroy(r.pallet);
+        }
+
+        void NextOrder()
+        {
+            if (stationTemplate == null || line == null) { Finish(); return; }
+            var pallet = Instantiate(stationTemplate);
+            pallet.name = $"Palete_Pedido_{run.index + 2}";
+            pallet.transform.SetPositionAndRotation(line.entrancePoint.position, palletRotation);
+            var r = NewRun(run.index + 1, pallet);
+            ApplyOrder(r);
+            run = r;
+            CacheTargets();
+            if (r.turntable != null) r.turntable.SetInteractable(false);
+            ui.Toast($"Recebendo pedido {r.index + 1}/{ShiftCount} pela esteira...", 4f);
+            StartCoroutine(ArriveRoutine(r));
+        }
+
+        IEnumerator ArriveRoutine(Run r)
+        {
+            yield return line.MoveTo(r.pallet.transform, line.stationPoint.position);
+            yield return new WaitForFixedUpdate();
+            if (line != null) line.SetScreen("LINHA W22\n<size=60%>aguardando motor</size>", W22ProductionLine.Neutral);
+            SpawnKit(r);
+            string mount = r.spec.mounting == W22Mounting.B35T
+                ? "Pés + <b>flange FF-265</b> na tampa dianteira (forma construtiva B35T). Use a tampa com flange e fixe-a pelos 4 parafusos da face da flange."
+                : "Pés e caixa de ligação no topo (forma construtiva B3T), com a tampa dianteira padrão.";
+            ui.ShowPanel($"Pedido {r.index + 1} de {ShiftCount} · {r.spec.code}", null,
+                $"<b>Montagem:</b> {mount}\n<b>Pintura:</b> {r.spec.paintName}" + (string.IsNullOrEmpty(r.spec.notes) ? "" : $"\n{r.spec.notes}") +
+                "\n\nO kit chegou na caixa do palete (parafusos na divisória da frente). <b>Atenção:</b> o kit pode trazer peças que não são deste pedido.\n\n" +
+                "Monte etapa por etapa e aperte <b>ENVIAR MOTOR</b> quando terminar.",
+                "Começar", () => StartAssembly(r));
         }
 
         void Finish()
         {
             CurrentPhase = Phase.Result;
             timerRunning = false;
-            foreach (var p in parts) if (p.Grab != null) p.Grab.enabled = false;
+            foreach (var p in W22Part.All) if (p.Grab != null) p.Grab.enabled = false;
             int score = Score();
+            float sum = 0f;
+            int done = 0;
+            var sb = new StringBuilder();
+            foreach (var r in runs)
+            {
+                if (r.verdict == null) continue;
+                sum += r.grade;
+                done++;
+                sb.AppendLine($"Pedido {r.index + 1} · {r.spec.code} · {r.spec.paintName}: <b>{Fmt(r.grade)}</b> ({r.verdict})");
+            }
+            float avg = done > 0 ? sum / done : 0f;
             int m = Mathf.FloorToInt(elapsed / 60f), s = Mathf.FloorToInt(elapsed % 60f);
-            ui.ShowPanel("Motor montado!", null,
-                $"<size=120%><b>{config.Classify(score)}</b></size>\n\n" +
-                $"Tempo total: <b>{m:00}:{s:00}</b>\n" +
-                $"Erros de ordem (amarelo): <b>{orderErrors}</b>\n" +
-                $"Erros de local (vermelho): <b>{placeErrors}</b>\n" +
+            ui.ShowPanel("Turno concluído!", null,
+                $"<size=120%><b>{config.Classify(score)}</b></size> · nota média <b>{Fmt(avg)}</b>\n\n" + sb +
+                $"\nTempo total: <b>{m:00}:{s:00}</b> · Erros de ordem: <b>{orderErrors}</b> · Erros de local: <b>{placeErrors}</b>\n" +
                 $"Pontuação: <b>{score}</b> de {config.initialScore}",
                 "Reiniciar", Restart);
             Play(stepClip);
@@ -156,11 +422,199 @@ namespace WEG.W22
             return max;
         }
 
+        // ================================================================ kit do pedido
+        void SpawnKit(Run r)
+        {
+            bool flange = r.spec.mounting == W22Mounting.B35T;
+            var ids = new List<string> { "P01", "P02", "P03", "P05", flange ? "P06F" : "P06", "P07", "P08", "P09", "P10", "P11" };
+            if (config.kitIncludesWrongVariant) ids.Add(flange ? "P06" : "P06F");
+            var distractors = new List<string>();
+            foreach (var kv in templates) if (kv.Value.isDistractor) distractors.Add(kv.Key);
+            for (int i = 0; i < config.kitDistractors && distractors.Count > 0; i++)
+            {
+                int k = UnityEngine.Random.Range(0, distractors.Count);
+                ids.Add(distractors[k]);
+                distractors.RemoveAt(k);
+            }
+
+            var kit = new List<W22Part>();
+            foreach (var id in ids)
+            {
+                var p = SpawnPart(id, r.spec);
+                if (p == null) continue;
+                kit.Add(p);
+                if (id == "P01") r.rotor = p;
+            }
+            CacheTargets();
+            int screwCount = config.extraScrewsInKit;
+            foreach (var t in asmTargets) if (t.requiresTightening) screwCount++;
+            var screws = new List<W22Part>();
+            for (int i = 0; i < screwCount; i++)
+            {
+                var s = SpawnPart("P12", r.spec);
+                if (s != null) screws.Add(s);
+            }
+            if (r.kitArea != null) DropInto(kit, r.kitArea, true);
+            if (r.screwArea != null) LayScrews(screws, r.screwArea);
+        }
+
+        W22Part SpawnPart(string id, W22OrderSpec spec)
+        {
+            if (!templates.TryGetValue(id, out var tpl)) return null;
+            var go = Instantiate(tpl.gameObject);
+            go.name = tpl.gameObject.name;
+            if (!go.activeSelf) go.SetActive(true);
+            var p = go.GetComponent<W22Part>();
+            if (!p.isDistractor) Repaint(go, spec);
+            p.Bind(this);
+            p.SetState(W22PartState.None);
+            if (p.Grab != null) p.Grab.enabled = true;
+            return p;
+        }
+
+        /// <summary>Kit: peças grandes deitadas em camadas sobre a caixa do palete; a física acomoda a pilha.</summary>
+        void DropInto(List<W22Part> list, BoxCollider area, bool tidy)
+        {
+            var center = area.transform.TransformPoint(area.center);
+            var size = Vector3.Scale(area.size, area.transform.lossyScale);
+            const int cols = 3, rows = 2;
+            int slot = 0;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var p = list[i];
+                Quaternion rot;
+                Vector3 pos;
+                float spin = UnityEngine.Random.Range(-20f, 20f);
+                if (p.partId == "P01")
+                {
+                    // Rotor deitado ao longo da caixa, na fileira de trás.
+                    rot = Quaternion.Euler(0, 90f + spin * 0.2f, 0);
+                    pos = new Vector3(center.x, center.y - size.y * 0.5f + 0.09f, center.z - size.z * 0.25f);
+                }
+                else
+                {
+                    int s = slot++;
+                    int layer = s / (cols * rows) + 1, cell = s % (cols * rows);
+                    float x = center.x + ((cell % cols) - (cols - 1) * 0.5f) * (size.x / cols);
+                    float z = center.z + ((cell / cols) - (rows - 1) * 0.5f) * (size.z / rows);
+                    float y = center.y - size.y * 0.5f + 0.06f + layer * 0.16f;
+                    bool flat = p.partId != "P09" && p.partId != "P10" && p.partId != "P11" && !p.isDistractor;
+                    rot = tidy && flat ? Quaternion.Euler(0, spin, 0) * Quaternion.Euler(-90f, 0, 0) : Quaternion.Euler(0, spin * 9f, 0);
+                    pos = new Vector3(x, y, z);
+                }
+                p.PlaceAt(pos, rot);
+            }
+        }
+
+        void LayScrews(List<W22Part> screws, BoxCollider area)
+        {
+            var center = area.transform.TransformPoint(area.center);
+            var size = Vector3.Scale(area.size, area.transform.lossyScale);
+            int cols = Mathf.Max(1, Mathf.FloorToInt(size.x / 0.05f));
+            for (int i = 0; i < screws.Count; i++)
+            {
+                float x = center.x - size.x * 0.5f + 0.025f + (i % cols) * 0.05f;
+                float z = center.z - size.z * 0.25f + (i / cols) * (size.z * 0.5f);
+                screws[i].PlaceAt(new Vector3(x, center.y + 0.01f, z), Quaternion.Euler(0, UnityEngine.Random.Range(0f, 360f), 90f));
+            }
+        }
+
+        /// <summary>
+        /// Peças no motor e soltas sobre o palete (sobras do kit) seguem com ele para a inspeção e a expedição.
+        /// </summary>
+        void FreezeOutgoing(Run r)
+        {
+            scratch.Clear();
+            scratch.AddRange(W22Part.All);
+            Bounds pallet = r.palletBase != null ? r.palletBase.bounds : new Bounds(r.pallet.transform.position, Vector3.one);
+            pallet.Expand(new Vector3(0.02f, 0.9f, 0.02f));
+            foreach (var p in scratch)
+            {
+                if (p.IsHeld) continue;
+                bool onMotor = p.transform.IsChildOf(r.pallet.transform);
+                bool onPallet = !onMotor && p.current == null && pallet.Contains(p.WorldCenter);
+                if (!onMotor && !onPallet) continue;
+                if (onPallet)
+                {
+                    p.Body.isKinematic = true;
+                    p.transform.SetParent(r.pallet.transform, true);
+                }
+                p.shipped = true;
+                p.SetState(W22PartState.None);
+                if (p.Grab != null) p.Grab.enabled = false;
+            }
+            ClearGhosts();
+        }
+
+        // ================================================================ inspeção e nota
+        /// <summary>Confere cada ponto de encaixe do pedido. commit = registra a nota do motor.</summary>
+        float Inspect(Run r, bool commit, out string summary)
+        {
+            int missingParts = 0, wrongParts = 0, missingScrews = 0, looseScrews = 0;
+            var missingNames = new List<string>();
+            var wrongNames = new List<string>();
+            bool rotorMounted = r.rotor != null && r.rotor.transform.IsChildOf(r.station);
+            foreach (var t in asmTargets)
+            {
+                bool onLooseRotor = r.rotor != null && !rotorMounted && t.transform.IsChildOf(r.rotor.transform);
+                var occ = onLooseRotor ? null : t.occupant;
+                if (t.requiresTightening)
+                {
+                    if (occ == null) missingScrews++;
+                    else if (occ.partId != t.partId) wrongParts++;
+                    else if (!occ.tight) looseScrews++;
+                }
+                else if (occ == null) { missingParts++; missingNames.Add(NameOf(t.partId)); }
+                else if (occ.partId != t.partId) { wrongParts++; wrongNames.Add($"{NameOf(occ.partId)} no lugar de: {NameOf(t.partId)}"); }
+            }
+
+            float g = 10f;
+            g -= (missingParts + wrongParts) * config.gradeMissingPart;
+            g -= missingScrews * config.gradeMissingScrew + looseScrews * config.gradeLooseScrew;
+            g -= r.orderErrors * config.gradeOrderError + r.placeErrors * config.gradePlaceError;
+            float time = (commit ? r.endTime : elapsed) - Mathf.Max(0f, r.startTime);
+            float over = time - config.motorReferenceTime;
+            float timeLoss = over > 0f ? Mathf.Floor(over / 10f) * config.gradeTimePenaltyPer10s : 0f;
+            g -= timeLoss;
+            g = Mathf.Clamp(Mathf.Round(g * 10f) / 10f, 0f, 10f);
+
+            var sb = new StringBuilder();
+            if (missingParts + wrongParts + missingScrews + looseScrews == 0) sb.AppendLine("<color=#3BE65A>Todas as peças no lugar e todos os parafusos apertados.</color>");
+            if (missingNames.Count > 0) sb.AppendLine($"<color=#F2261A>Faltando:</color> {string.Join(", ", missingNames)}");
+            if (wrongNames.Count > 0) sb.AppendLine($"<color=#F2261A>Peça errada:</color> {string.Join("; ", wrongNames)}");
+            if (missingScrews > 0) sb.AppendLine($"<color=#F2261A>Parafusos faltando:</color> {missingScrews}");
+            if (looseScrews > 0) sb.AppendLine($"<color=#33BFFF>Parafusos sem aperto:</color> {looseScrews}");
+            summary = sb.ToString();
+            if (!commit) return g;
+
+            int tm = Mathf.FloorToInt(time / 60f), ts = Mathf.FloorToInt(time % 60f);
+            r.grade = g;
+            r.verdict = config.GradeVerdict(g);
+            r.pointsLost = (missingParts + wrongParts) * config.locationErrorPenalty + (missingScrews + looseScrews) * config.orderErrorPenalty;
+            inspectionPointsLost += r.pointsLost;
+            bool ok = g >= config.approvedMin;
+            r.report =
+                $"<size=130%><b>Nota {Fmt(g)}</b></size>  <color={(ok ? "#3BE65A" : "#F2261A")}>{r.verdict}</color>\n" +
+                $"{r.spec.code} · {r.spec.paintName}\n\n" + summary +
+                $"Tentativas fora de ordem: {r.orderErrors} · em local errado: {r.placeErrors}\n" +
+                $"Tempo de montagem: {tm:00}:{ts:00}" + (timeLoss > 0f ? $" (−{Fmt(timeLoss)} acima de {Mathf.RoundToInt(config.motorReferenceTime / 60f)} min)" : "");
+            return g;
+        }
+
+        static string Fmt(float v) => v.ToString("0.0", CultureInfo.InvariantCulture).Replace('.', ',');
+
         // ================================================================ eventos das peças
         public void OnPartGrabbed(W22Part p)
         {
             if (!timerRunning && CurrentPhase != Phase.Result) timerRunning = true; // começa no primeiro contato
-            if (p.current != null && p.current.assembly) RemoveFromAssembly(p);
+            CacheTargets();
+            bool fromAssembly = p.current != null && p.current.assembly;
+            if (fromAssembly && CurrentPhase == Phase.ReadyToShip)
+            {
+                // Tirou uma peça do motor pronto: volta à montagem.
+                CurrentPhase = Phase.Assembly;
+                if (dispatchButton != null) dispatchButton.SetReady(false);
+            }
             SetAssemblyIgnore(p, true);
             p.Body.interpolation = RigidbodyInterpolation.Interpolate; // movimento suave na mão
             if (p.current != null) p.current.occupant = null;
@@ -168,21 +622,24 @@ namespace WEG.W22
             p.tight = false;
             p.tightenProgress = 0f;
             p.SetState(W22PartState.None);
+            fallTimers.Remove(p);
             Reevaluate();
         }
 
-        public void OnPartReleased(W22Part p, UnityEngine.XR.Interaction.Toolkit.Interactors.IXRSelectInteractor interactor)
+        public void OnPartReleased(W22Part p, IXRSelectInteractor interactor)
         {
-            var list = CurrentPhase == Phase.Assembly ? asmTargets : CurrentPhase == Phase.Organization ? orgTargets : null;
+            HideGhost(p);
+            CacheTargets();
+            var list = Assembling ? asmTargets : CurrentPhase == Phase.Organization ? orgTargets : null;
             var target = list != null ? FindTarget(p, list) : null;
-            if (target == null && CurrentPhase == Phase.Assembly)
+            if (target == null && Assembling)
             {
                 // Na montagem, a peça pode voltar à própria silhueta da bancada (sem cor e sem penalidade).
                 var park = FindTarget(p, orgTargets);
                 if (park != null && park.partId == p.partId)
                 {
                     SetAssemblyIgnore(p, false);
-                    p.AttachTo(park);
+                    p.AttachTo(park, config.snapAnimTime);
                     p.SetState(W22PartState.None);
                     Reevaluate();
                     return;
@@ -202,25 +659,45 @@ namespace WEG.W22
             {
                 SetAssemblyIgnore(p, false);
                 p.Detach(true);
-                placeErrors++;
+                CountPlaceError();
                 Feedback(W22PartState.WrongPlace, interactor);
                 StartCoroutine(FlashWrong(p));
+                ui.Toast("Peça virada: alinhe com o eixo do motor e solte de novo.", 2.5f);
                 Reevaluate();
                 return;
             }
 
-            p.AttachTo(target);
-            if (target.assembly) AddToAssembly(p);
-            else SetAssemblyIgnore(p, false);
+            p.AttachTo(target, config.snapAnimTime);
+            if (!target.assembly) SetAssemblyIgnore(p, false);
+            else
+            {
+                // Peça segurada na outra mão também passa a ignorar a que acabou de ser montada.
+                foreach (var other in W22Part.All)
+                    if (other != p && other.IsHeld)
+                        foreach (var oc in other.Colliders)
+                            foreach (var c in p.Colliders) Physics.IgnoreCollision(oc, c, true);
+            }
+            // Rotor colocado na carcaça passa a ser o rotor deste pedido (os rolamentos e a chaveta vão nele).
+            if (target.assembly && p.partId == "P01" && target.transform.IsChildOf(run.station))
+            {
+                run.rotor = p;
+                CacheTargets();
+            }
             var state = Evaluate(target);
             // Penalidade uma vez por tentativa de encaixe (seção 7).
-            if (state == W22PartState.WrongPlace) placeErrors++;
-            else if (state == W22PartState.WrongOrder) orderErrors++;
+            if (state == W22PartState.WrongPlace) CountPlaceError();
+            else if (state == W22PartState.WrongOrder) { orderErrors++; if (run != null) run.orderErrors++; }
             Feedback(state, interactor);
             Reevaluate();
 
             if (CurrentPhase == Phase.Organization && OrganizationDone()) BeginAssembly();
             else if (CurrentPhase == Phase.Assembly && StepDone(CurrentStep)) CompleteStep();
+        }
+
+        void CountPlaceError()
+        {
+            placeErrors++;
+            if (run != null && Assembling) run.placeErrors++;
         }
 
         W22SnapTarget FindTarget(W22Part p, List<W22SnapTarget> list)
@@ -230,7 +707,7 @@ namespace WEG.W22
             var center = p.WorldCenter;
             foreach (var t in list)
             {
-                if (!t.isActiveAndEnabled) continue;
+                if (t == null || !t.isActiveAndEnabled) continue;
                 if (t.occupant != null && t.occupant != p) continue;
                 if (t.transform.IsChildOf(p.transform)) continue; // ex.: alvos dos rolamentos no próprio rotor
                 float d = Vector3.Distance(center, t.ExpectedCenter(p));
@@ -239,6 +716,21 @@ namespace WEG.W22
                 if (d < dAny) { dAny = d; bestAny = t; }
             }
             return bestMatch ?? bestAny;
+        }
+
+        /// <summary>Alvos válidos agora: silhuetas (organização) e pontos do motor do pedido atual.</summary>
+        void CacheTargets()
+        {
+            orgTargets.Clear();
+            asmTargets.Clear();
+            foreach (var t in W22SnapTarget.All)
+            {
+                if (t == null || !t.isActiveAndEnabled) continue;
+                if (!t.assembly) { orgTargets.Add(t); continue; }
+                if (run == null) continue;
+                if (t.transform.IsChildOf(run.station) || (run.rotor != null && t.transform.IsChildOf(run.rotor.transform)))
+                    asmTargets.Add(t);
+            }
         }
 
         // ================================================================ validação
@@ -257,7 +749,7 @@ namespace WEG.W22
 
         void Reevaluate()
         {
-            var list = CurrentPhase == Phase.Assembly ? asmTargets : orgTargets;
+            var list = Assembling ? asmTargets : orgTargets;
             foreach (var t in list)
             {
                 if (t.occupant == null) continue;
@@ -270,11 +762,17 @@ namespace WEG.W22
             }
         }
 
-        System.Collections.IEnumerator FlashWrong(W22Part p)
+        IEnumerator FlashWrong(W22Part p)
         {
             p.SetState(W22PartState.WrongPlace);
             yield return new WaitForSeconds(1.5f);
-            if (p.current == null && p.state == W22PartState.WrongPlace) p.SetState(W22PartState.None);
+            if (p != null && p.current == null && p.state == W22PartState.WrongPlace) p.SetState(W22PartState.None);
+        }
+
+        static IEnumerator After(float seconds, Action a)
+        {
+            yield return new WaitForSeconds(seconds);
+            a?.Invoke();
         }
 
         // ================================================================ aperto com ferramenta
@@ -287,9 +785,10 @@ namespace WEG.W22
             W22Part screw = null;
             float best = tool.reach;
             var tip = tool.TipWorld;
-            foreach (var p in parts)
+            foreach (var t in asmTargets)
             {
-                if (p.current == null || !p.current.assembly || !p.current.requiresTightening || p.tight) continue;
+                var p = t.occupant;
+                if (p == null || !t.requiresTightening || p.tight) continue;
                 float d = Vector3.Distance(tip, p.transform.position + p.transform.up * 0.003f);
                 if (d < best) { best = d; screw = p; }
             }
@@ -298,7 +797,7 @@ namespace WEG.W22
             var holder = tool.Holder;
             if (!tool.canTighten)
             {
-                if (!tool.warned) { tool.warned = true; Play(errClip); if (holder != null) holder.SendHapticImpulse(0.6f, 0.15f); }
+                if (!tool.warned) { tool.warned = true; Play(errClip); if (holder != null) holder.SendHapticImpulse(0.6f, 0.15f); ui.Toast("Esta ferramenta não serve para este parafuso.", 2f); }
                 return;
             }
             if (screw.partId != screw.current.partId || Evaluate(screw.current) != W22PartState.Correct)
@@ -346,14 +845,16 @@ namespace WEG.W22
         // ================================================================ pontuação e HUD
         int Score()
         {
-            int s = config.initialScore - orderErrors * config.orderErrorPenalty - placeErrors * config.locationErrorPenalty;
-            if (elapsed > config.referenceTime) s -= Mathf.FloorToInt((elapsed - config.referenceTime) / config.timePenaltyInterval);
+            int s = config.initialScore - orderErrors * config.orderErrorPenalty - placeErrors * config.locationErrorPenalty - inspectionPointsLost;
+            float reference = config.referenceTime * Mathf.Max(1, runs.Count);
+            if (elapsed > reference) s -= Mathf.FloorToInt((elapsed - reference) / config.timePenaltyInterval);
             return Mathf.Max(0, s);
         }
 
         void RefreshHud()
         {
             string step;
+            string order = run != null ? $"Pedido {run.index + 1}/{ShiftCount} · " : "";
             switch (CurrentPhase)
             {
                 case Phase.Start: step = "Leia as instruções"; break;
@@ -363,14 +864,121 @@ namespace WEG.W22
                     step = $"Organização · {ok}/{orgTargets.Count} itens no lugar"; break;
                 case Phase.Assembly:
                     var info = config.GetStep(CurrentStep);
-                    step = $"Etapa {CurrentStep}/{LastStep()} · {info?.title}"; break;
-                default: step = "Concluído"; break;
+                    step = $"{order}Etapa {CurrentStep}/{LastStep()} · {info?.title}"; break;
+                case Phase.ReadyToShip: step = $"{order}Motor pronto · aperte ENVIAR MOTOR"; break;
+                case Phase.Shipping: step = $"{order}Esteira em movimento"; break;
+                default: step = "Turno concluído"; break;
             }
             ui.UpdateHud(elapsed, Score(), step);
         }
 
+        // ================================================================ prévia de encaixe (fantasma)
+        void UpdateGhosts()
+        {
+            if (!snapPreview || config.ghostMaterial == null) return;
+            foreach (var g in ghosts.Values) if (g != null) g.SetActive(false);
+            bool org = CurrentPhase == Phase.Organization;
+            if (!org && !Assembling) return;
+            foreach (var p in W22Part.All)
+            {
+                if (!p.IsHeld || p.IsTool) continue;
+                var t = FindTarget(p, org ? orgTargets : asmTargets);
+                if (t == null && !org)
+                {
+                    var park = FindTarget(p, orgTargets);
+                    if (park != null && park.partId == p.partId) t = park;
+                }
+                if (t == null) continue;
+                var ghost = GhostOf(p);
+                if (ghost == null) continue;
+                t.SnapPose(p, out var pos, out var rot);
+                ghost.transform.SetPositionAndRotation(pos, rot);
+                ghost.SetActive(true);
+            }
+        }
+
+        GameObject GhostOf(W22Part p)
+        {
+            if (ghosts.TryGetValue(p, out var g) && g != null) return g;
+            MeshFilter src = null;
+            foreach (var mf in p.GetComponentsInChildren<MeshFilter>(true))
+                if (mf.gameObject.name == "LOD1") { src = mf; break; }
+            if (src == null)
+                foreach (var mf in p.GetComponentsInChildren<MeshFilter>(true))
+                    if (mf.gameObject.name == "LOD0") { src = mf; break; }
+            if (src == null) return null;
+            g = new GameObject($"Fantasma_{p.partId}");
+            g.transform.SetParent(transform, false);
+            var child = new GameObject("Malha");
+            child.transform.SetParent(g.transform, false);
+            child.transform.localPosition = p.transform.InverseTransformPoint(src.transform.position);
+            child.transform.localRotation = Quaternion.Inverse(p.transform.rotation) * src.transform.rotation;
+            child.AddComponent<MeshFilter>().sharedMesh = src.sharedMesh;
+            var mr = child.AddComponent<MeshRenderer>();
+            var mats = new Material[src.sharedMesh.subMeshCount];
+            for (int i = 0; i < mats.Length; i++) mats[i] = config.ghostMaterial;
+            mr.sharedMaterials = mats;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            g.SetActive(false);
+            ghosts[p] = g;
+            return g;
+        }
+
+        void HideGhost(W22Part p)
+        {
+            if (ghosts.TryGetValue(p, out var g) && g != null) g.SetActive(false);
+        }
+
+        void ClearGhosts()
+        {
+            foreach (var g in ghosts.Values) if (g != null) Destroy(g);
+            ghosts.Clear();
+        }
+
+        // ================================================================ peças caídas voltam ao lugar
+        void UpdateRecovery(float dt)
+        {
+            if (CurrentPhase == Phase.Start || CurrentPhase == Phase.Result) return;
+            scratch.Clear();
+            foreach (var p in W22Part.All)
+            {
+                if (p.shipped || p.current != null || p.IsHeld || p.Body.isKinematic) continue;
+                float y = p.transform.position.y;
+                if (y > config.respawnBelowY) continue;
+                fallTimers.TryGetValue(p, out float t);
+                t += dt;
+                fallTimers[p] = t;
+                if (y < -1f || t > config.respawnDelay) scratch.Add(p);
+            }
+            foreach (var p in scratch)
+            {
+                fallTimers.Remove(p);
+                Recover(p);
+            }
+        }
+
+        /// <summary>Peça caída: volta para a silhueta livre dela (bancada/painel) ou para cima da caixa de peças.</summary>
+        void Recover(W22Part p)
+        {
+            foreach (var t in orgTargets)
+                if (t.partId == p.partId && t.occupant == null && CurrentPhase != Phase.Organization)
+                {
+                    p.AttachTo(t, 0f);
+                    p.SetState(W22PartState.None);
+                    ui.Toast($"{NameOf(p.partId)} caiu e voltou para a bancada.", 2f);
+                    return;
+                }
+            if (crateArea == null) return;
+            var c = crateArea.transform.TransformPoint(crateArea.center);
+            var size = Vector3.Scale(crateArea.size, crateArea.transform.lossyScale);
+            var pos = c + new Vector3(UnityEngine.Random.Range(-0.3f, 0.3f) * size.x, size.y * 0.5f + 0.15f, UnityEngine.Random.Range(-0.3f, 0.3f) * size.z);
+            p.PlaceAt(pos, Quaternion.Euler(0, UnityEngine.Random.Range(0f, 360f), 0));
+            ui.Toast($"{(PartNames.ContainsKey(p.partId) ? NameOf(p.partId) : "Peça")} caiu e voltou para a caixa.", 2f);
+        }
+
         // ================================================================ feedback (seção 6: som e vibração)
-        void Feedback(W22PartState s, UnityEngine.XR.Interaction.Toolkit.Interactors.IXRSelectInteractor interactor)
+        void Feedback(W22PartState s, IXRSelectInteractor interactor)
         {
             var input = interactor as XRBaseInputInteractor;
             switch (s)
@@ -422,14 +1030,34 @@ namespace WEG.W22
         }
 
         // ================================================================ utilidades
-        void DisableLocomotion()
+        /// <summary>Conforto (RNF03): sem andar/girar contínuos; teleporte e giro por passos ficam ligados.</summary>
+        void ConfigureLocomotion()
         {
             foreach (var mb in FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include))
             {
+                if (mb == null) continue;
                 string n = mb.GetType().Name;
-                foreach (var l in LocomotionTypes)
+                foreach (var l in SmoothLocomotion)
                     if (n == l) { mb.enabled = false; break; }
+                if (n == "ControllerInputActionManager")
+                {
+                    // Com o movimento contínuo desligado, o analógico para a frente faz teleporte nas duas mãos.
+                    var t = mb.GetType();
+                    t.GetProperty("smoothMotionEnabled")?.SetValue(mb, false);
+                    t.GetProperty("smoothTurnEnabled")?.SetValue(mb, false);
+                }
             }
+        }
+
+        static Transform FindDeep(Transform root, string name)
+        {
+            if (root.name == name) return root;
+            foreach (Transform c in root)
+            {
+                var r = FindDeep(c, name);
+                if (r != null) return r;
+            }
+            return null;
         }
 
         /// <summary>
@@ -439,15 +1067,13 @@ namespace WEG.W22
         void DropIntoCrate()
         {
             var crate = new List<W22Part>();
-            foreach (var p in parts) if (p.partId != "P12" && p.transform.parent != null && p.transform.parent.name == "Pecas") crate.Add(p);
-            var area = GameObject.Find("Caixa_Pecas/Area_Spawn");
-            if (area == null || crate.Count == 0) return;
-            var box = area.GetComponent<BoxCollider>();
-            var center = area.transform.TransformPoint(box.center);
-            var size = box.size;
+            foreach (var p in W22Part.All) if (p.partId != "P12" && p.transform.parent != null && p.transform.parent.name == "Pecas") crate.Add(p);
+            if (crateArea == null || crate.Count == 0) return;
+            var center = crateArea.transform.TransformPoint(crateArea.center);
+            var size = crateArea.size;
             for (int i = crate.Count - 1; i > 0; i--)
             {
-                int j = Random.Range(0, i + 1);
+                int j = UnityEngine.Random.Range(0, i + 1);
                 var tmp = crate[i]; crate[i] = crate[j]; crate[j] = tmp;
             }
             const int cols = 3, rows = 2;
@@ -458,7 +1084,7 @@ namespace WEG.W22
                 float z = center.z + ((cell / cols) - (rows - 1) * 0.5f) * (size.z / rows);
                 float y = center.y + size.y * 0.5f + 0.12f + layer * 0.3f;
                 var p = crate[i];
-                p.transform.SetPositionAndRotation(new Vector3(x, y, z), Random.rotation);
+                p.transform.SetPositionAndRotation(new Vector3(x, y, z), UnityEngine.Random.rotation);
                 p.SyncBody();
                 p.Body.linearVelocity = Vector3.zero;
                 p.Body.angularVelocity = Vector3.zero;
@@ -468,34 +1094,21 @@ namespace WEG.W22
         // ================================================================ colisões durante a montagem
         // O motor e as peças já montadas ignoram a peça na mão: o rotor entra na carcaça e o rolamento
         // no eixo sem "brigar" com a física; a peça solta volta a colidir com o motor.
-        readonly List<Collider> assemblyColliders = new List<Collider>();
-
         void SetAssemblyIgnore(W22Part p, bool ignore)
         {
-            foreach (var pc in p.Colliders)
-                foreach (var ac in assemblyColliders)
+            if (run == null || run.station == null) return;
+            foreach (var ac in run.station.GetComponentsInChildren<Collider>())
+            {
+                if (ac == null || ac.isTrigger) continue;
+                if (ac.GetComponentInParent<W22Turntable>() != null && ac.GetComponent<SphereCollider>() != null) continue; // manoplas
+                foreach (var pc in p.Colliders)
                 {
-                    if (ac == null || pc == null || ac == pc) continue;
+                    if (pc == null || ac == pc) continue;
                     // Nunca volta a colidir com peças presas a ela (rolamentos e chaveta no rotor).
                     if (!ignore && (ac.transform.IsChildOf(p.transform) || p.transform.IsChildOf(ac.transform))) continue;
                     Physics.IgnoreCollision(pc, ac, ignore);
                 }
-        }
-
-        void AddToAssembly(W22Part p)
-        {
-            foreach (var c in p.Colliders)
-                if (!assemblyColliders.Contains(c)) assemblyColliders.Add(c);
-            // Peças seguradas na outra mão também passam a ignorá-la.
-            foreach (var other in parts)
-                if (other != p && other.Grab != null && other.Grab.isSelected)
-                    foreach (var oc in other.Colliders)
-                        foreach (var c in p.Colliders) Physics.IgnoreCollision(oc, c, true);
-        }
-
-        void RemoveFromAssembly(W22Part p)
-        {
-            foreach (var c in p.Colliders) assemblyColliders.Remove(c);
+            }
         }
     }
 }
