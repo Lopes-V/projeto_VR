@@ -149,8 +149,8 @@ namespace WEG.W22
             var cam = Camera.main;
             ui.Build(cam != null ? cam.transform : null);
             ui.ShowPanel("Montagem do Motor WEG W22", null,
-                "<b>1. Organize a oficina:</b> pendure cada ferramenta (sobre o armário vermelho) na sua silhueta do painel e coloque cada peça do motor (caixa amarela e bandeja de parafusos) na sua silhueta da bancada. Há peças que não pertencem ao motor.\n\n" +
-                "<b>2. Linha de produção:</b> monte o motor na estação da esteira, atrás de você. Gire a mesa pelas manoplas amarelas, aperte os parafusos com a <b>chave 13 mm</b> ou o <b>torquímetro</b> e aperte <b>ENVIAR MOTOR</b>. A inspeção dá a nota e o próximo pedido chega pela esteira.\n" +
+                "<b>1. Organize a oficina:</b> pendure cada ferramenta (sobre o armário vermelho) na sua silhueta do painel e coloque cada peça do motor (caixa amarela e bandeja de parafusos) na sua silhueta da bancada (os parafusos não: eles vêm prontos na montagem).\n\n" +
+                "<b>2. Linha de produção:</b> monte o motor na estação da esteira, atrás de você. Gire a mesa pelas manoplas amarelas. Os parafusos aparecem ao encaixar cada peça: encoste a <b>chave 13 mm</b> ou o <b>torquímetro</b> num deles e segure o gatilho para apertar todos. Depois aperte <b>ENVIAR MOTOR</b>. A inspeção dá a nota e o próximo pedido chega pela esteira.\n" +
                 "<color=#3BE65A>verde</color> correto · <color=#FFD21A>amarela</color> fora de ordem · <color=#F2261A>vermelha</color> errado · <color=#33BFFF>azul</color> falta apertar\n\n" +
                 "Grip: pegar (rotor: dá para usar as duas mãos). Gatilho: ferramenta. Analógico para a frente: teleporte.",
                 "Iniciar", BeginOrganization);
@@ -377,7 +377,7 @@ namespace WEG.W22
                 : "Pés e caixa de ligação no topo (forma construtiva B3T), com a tampa dianteira padrão.";
             ui.ShowPanel($"Pedido {r.index + 1} de {ShiftCount} · {r.spec.code}", null,
                 $"<b>Montagem:</b> {mount}\n<b>Pintura:</b> {r.spec.paintName}" + (string.IsNullOrEmpty(r.spec.notes) ? "" : $"\n{r.spec.notes}") +
-                "\n\nO kit chegou na caixa do palete (parafusos na divisória da frente). <b>Atenção:</b> o kit pode trazer peças que não são deste pedido.\n\n" +
+                "\n\nO kit chegou na caixa do palete. Os parafusos aparecem sozinhos ao encaixar cada peça.\n\n" +
                 "Monte etapa por etapa e aperte <b>ENVIAR MOTOR</b> quando terminar.",
                 "Começar", () => StartAssembly(r));
         }
@@ -446,16 +446,7 @@ namespace WEG.W22
                 if (id == "P01") r.rotor = p;
             }
             CacheTargets();
-            int screwCount = config.extraScrewsInKit;
-            foreach (var t in asmTargets) if (t.requiresTightening) screwCount++;
-            var screws = new List<W22Part>();
-            for (int i = 0; i < screwCount; i++)
-            {
-                var s = SpawnPart("P12", r.spec);
-                if (s != null) screws.Add(s);
-            }
-            if (r.kitArea != null) DropInto(kit, r.kitArea, true);
-            if (r.screwArea != null) LayScrews(screws, r.screwArea);
+            if (r.kitArea != null) PackInto(kit, r.kitArea);
         }
 
         W22Part SpawnPart(string id, W22OrderSpec spec)
@@ -472,51 +463,73 @@ namespace WEG.W22
             return p;
         }
 
-        /// <summary>Kit: peças grandes deitadas em camadas sobre a caixa do palete; a física acomoda a pilha.</summary>
-        void DropInto(List<W22Part> list, BoxCollider area, bool tidy)
+        /// <summary>
+        /// Arruma as peças deitadas na posição de repouso, lado a lado em fileiras (e em camadas se faltar espaço),
+        /// já apoiadas: nada cai de altura nem nasce sobreposto, então a pilha não "explode".
+        /// A ordem é sorteada a cada partida (RF01: peças misturadas).
+        /// </summary>
+        void PackInto(List<W22Part> list, BoxCollider area)
         {
             var center = area.transform.TransformPoint(area.center);
             var size = Vector3.Scale(area.size, area.transform.lossyScale);
-            const int cols = 3, rows = 2;
-            int slot = 0;
-            for (int i = 0; i < list.Count; i++)
+            for (int i = list.Count - 1; i > 0; i--)
             {
-                var p = list[i];
-                Quaternion rot;
-                Vector3 pos;
-                float spin = UnityEngine.Random.Range(-20f, 20f);
-                if (p.partId == "P01")
+                int j = UnityEngine.Random.Range(0, i + 1);
+                var tmp = list[i]; list[i] = list[j]; list[j] = tmp;
+            }
+            const float gap = 0.012f;
+            float x0 = center.x - size.x * 0.5f, z0 = center.z - size.z * 0.5f;
+            float cx = x0, cz = z0, rowDepth = 0f, layerY = center.y - size.y * 0.5f, layerTop = layerY;
+            foreach (var p in list)
+            {
+                var rot = Quaternion.Euler(0, UnityEngine.Random.Range(-6f, 6f), 0) * RestRotation(p);
+                var b = RotatedBounds(p, rot);
+                if (cx + b.size.x > x0 + size.x + 0.001f) { cx = x0; cz += rowDepth + gap; rowDepth = 0f; }
+                if (cz + b.size.z > z0 + size.z + 0.001f)
                 {
-                    // Rotor deitado ao longo da caixa, na fileira de trás.
-                    rot = Quaternion.Euler(0, 90f + spin * 0.2f, 0);
-                    pos = new Vector3(center.x, center.y - size.y * 0.5f + 0.09f, center.z - size.z * 0.25f);
+                    cx = x0; cz = z0; rowDepth = 0f;
+                    layerY = layerTop + 0.005f;
                 }
-                else
-                {
-                    int s = slot++;
-                    int layer = s / (cols * rows) + 1, cell = s % (cols * rows);
-                    float x = center.x + ((cell % cols) - (cols - 1) * 0.5f) * (size.x / cols);
-                    float z = center.z + ((cell / cols) - (rows - 1) * 0.5f) * (size.z / rows);
-                    float y = center.y - size.y * 0.5f + 0.06f + layer * 0.16f;
-                    bool flat = p.partId != "P09" && p.partId != "P10" && p.partId != "P11" && !p.isDistractor;
-                    rot = tidy && flat ? Quaternion.Euler(0, spin, 0) * Quaternion.Euler(-90f, 0, 0) : Quaternion.Euler(0, spin * 9f, 0);
-                    pos = new Vector3(x, y, z);
-                }
+                var pos = new Vector3(cx + b.size.x * 0.5f - b.center.x, layerY - b.min.y + 0.003f, cz + b.size.z * 0.5f - b.center.z);
                 p.PlaceAt(pos, rot);
+                layerTop = Mathf.Max(layerTop, layerY + b.size.y);
+                cx += b.size.x + gap;
+                rowDepth = Mathf.Max(rowDepth, b.size.z);
             }
         }
 
-        void LayScrews(List<W22Part> screws, BoxCollider area)
+        /// <summary>Pose de repouso: peças redondas deitadas (eixo para cima), rotor deitado ao longo de X.</summary>
+        static Quaternion RestRotation(W22Part p)
         {
-            var center = area.transform.TransformPoint(area.center);
-            var size = Vector3.Scale(area.size, area.transform.lossyScale);
-            int cols = Mathf.Max(1, Mathf.FloorToInt(size.x / 0.05f));
-            for (int i = 0; i < screws.Count; i++)
+            switch (p.partId)
             {
-                float x = center.x - size.x * 0.5f + 0.025f + (i % cols) * 0.05f;
-                float z = center.z - size.z * 0.25f + (i / cols) * (size.z * 0.5f);
-                screws[i].PlaceAt(new Vector3(x, center.y + 0.01f, z), Quaternion.Euler(0, UnityEngine.Random.Range(0f, 360f), 90f));
+                case "P01": return Quaternion.Euler(0, 90f, 0);
+                case "P09": case "P10": case "P11": return Quaternion.identity;
+                default: return p.IsTool ? Quaternion.Euler(90f, 0, 0) : Quaternion.Euler(-90f, 0, 0);
             }
+        }
+
+        /// <summary>Caixa envolvente (em torno do pivô) da malha de colisão da peça na rotação dada.</summary>
+        static Bounds RotatedBounds(W22Part p, Quaternion rot)
+        {
+            Bounds local;
+            var mc = p.GetComponent<MeshCollider>();
+            var bc = p.GetComponent<BoxCollider>();
+            if (mc != null && mc.sharedMesh != null) local = mc.sharedMesh.bounds;
+            else if (bc != null) local = new Bounds(bc.center, bc.size);
+            else local = new Bounds(Vector3.zero, Vector3.one * 0.05f);
+            var min = Vector3.one * float.MaxValue;
+            var max = Vector3.one * float.MinValue;
+            for (int i = 0; i < 8; i++)
+            {
+                var c = new Vector3((i & 1) == 0 ? local.min.x : local.max.x, (i & 2) == 0 ? local.min.y : local.max.y, (i & 4) == 0 ? local.min.z : local.max.z);
+                var r = rot * c;
+                min = Vector3.Min(min, r);
+                max = Vector3.Max(max, r);
+            }
+            var bounds = new Bounds();
+            bounds.SetMinMax(min, max);
+            return bounds;
         }
 
         /// <summary>
@@ -609,6 +622,7 @@ namespace WEG.W22
             if (!timerRunning && CurrentPhase != Phase.Result) timerRunning = true; // começa no primeiro contato
             CacheTargets();
             bool fromAssembly = p.current != null && p.current.assembly;
+            if (fromAssembly) RemoveScrewsFor(p.partId);
             if (fromAssembly && CurrentPhase == Phase.ReadyToShip)
             {
                 // Tirou uma peça do motor pronto: volta à montagem.
@@ -668,6 +682,7 @@ namespace WEG.W22
             }
 
             p.AttachTo(target, config.snapAnimTime);
+            if (target.assembly && target.partId == p.partId) SpawnScrewsFor(p);
             if (!target.assembly) SetAssemblyIgnore(p, false);
             else
             {
@@ -775,6 +790,35 @@ namespace WEG.W22
             a?.Invoke();
         }
 
+        // ================================================================ parafusos automáticos
+        /// <summary>A peça certa encaixada já recebe os parafusos dela, soltos (azul): falta só apertar.</summary>
+        void SpawnScrewsFor(W22Part part)
+        {
+            foreach (var t in asmTargets)
+            {
+                if (!t.requiresTightening || t.fixesPartId != part.partId || t.occupant != null) continue;
+                var s = SpawnPart("P12", run.spec);
+                if (s == null) return;
+                if (s.Grab != null) s.Grab.enabled = false; // parafuso não se pega: só se aperta
+                s.Body.isKinematic = true;
+                s.transform.SetPositionAndRotation(t.transform.position + t.transform.up * 0.06f, t.transform.rotation);
+                s.AttachTo(t, 0.25f);
+                foreach (var oc in part.Colliders)
+                    foreach (var c in s.Colliders) Physics.IgnoreCollision(oc, c, true);
+            }
+        }
+
+        void RemoveScrewsFor(string partId)
+        {
+            foreach (var t in asmTargets)
+            {
+                if (!t.requiresTightening || t.fixesPartId != partId || t.occupant == null) continue;
+                var s = t.occupant;
+                t.occupant = null;
+                Destroy(s.gameObject);
+            }
+        }
+
         // ================================================================ aperto com ferramenta
         float hapticTimer;
 
@@ -807,15 +851,22 @@ namespace WEG.W22
                 return;
             }
 
-            screw.tightenProgress += dt / Mathf.Max(0.1f, config.tightenTime);
-            screw.ApplyScrewPose();
+            // Um aperto fixa o grupo todo (os 4 parafusos da tampa, por exemplo), girando juntos.
+            var group = screw.current.screwGroup;
+            float progress = screw.tightenProgress + dt / Mathf.Max(0.1f, config.tightenTime);
+            foreach (var t in asmTargets)
+            {
+                var s = t.occupant;
+                if (s == null || !t.requiresTightening || s.tight) continue;
+                if (s != screw && (string.IsNullOrEmpty(group) || t.screwGroup != group || Evaluate(t) != W22PartState.Correct)) continue;
+                s.tightenProgress = Mathf.Max(s.tightenProgress, progress);
+                s.ApplyScrewPose();
+                if (s.tightenProgress >= 1f) { s.tight = true; s.tightenProgress = 1f; s.ApplyScrewPose(); }
+            }
             hapticTimer -= dt;
             if (hapticTimer <= 0f && holder != null) { holder.SendHapticImpulse(0.25f, 0.04f); hapticTimer = 0.1f; }
-            if (screw.tightenProgress >= 1f)
+            if (screw.tight)
             {
-                screw.tight = true;
-                screw.tightenProgress = 1f;
-                screw.ApplyScrewPose();
                 Play(okClip);
                 if (holder != null) holder.SendHapticImpulse(0.7f, 0.12f);
                 Reevaluate();
@@ -944,12 +995,15 @@ namespace WEG.W22
             foreach (var p in W22Part.All)
             {
                 if (p.shipped || p.current != null || p.IsHeld || p.Body.isKinematic) continue;
-                float y = p.transform.position.y;
-                if (y > config.respawnBelowY) continue;
+                var pos = p.transform.position;
+                // Fora da sala (passou da parede ou do chão): volta na hora.
+                bool outside = pos.y < -0.3f || pos.y > 3.5f || pos.x < -4.45f || pos.x > 4.45f || pos.z < -5.75f || pos.z > 2.15f;
+                if (outside) { scratch.Add(p); continue; }
+                if (pos.y > config.respawnBelowY) continue;
                 fallTimers.TryGetValue(p, out float t);
                 t += dt;
                 fallTimers[p] = t;
-                if (y < -1f || t > config.respawnDelay) scratch.Add(p);
+                if (t > config.respawnDelay) scratch.Add(p);
             }
             foreach (var p in scratch)
             {
@@ -1069,26 +1123,7 @@ namespace WEG.W22
             var crate = new List<W22Part>();
             foreach (var p in W22Part.All) if (p.partId != "P12" && p.transform.parent != null && p.transform.parent.name == "Pecas") crate.Add(p);
             if (crateArea == null || crate.Count == 0) return;
-            var center = crateArea.transform.TransformPoint(crateArea.center);
-            var size = crateArea.size;
-            for (int i = crate.Count - 1; i > 0; i--)
-            {
-                int j = UnityEngine.Random.Range(0, i + 1);
-                var tmp = crate[i]; crate[i] = crate[j]; crate[j] = tmp;
-            }
-            const int cols = 3, rows = 2;
-            for (int i = 0; i < crate.Count; i++)
-            {
-                int layer = i / (cols * rows), cell = i % (cols * rows);
-                float x = center.x + ((cell % cols) - (cols - 1) * 0.5f) * (size.x / cols);
-                float z = center.z + ((cell / cols) - (rows - 1) * 0.5f) * (size.z / rows);
-                float y = center.y + size.y * 0.5f + 0.12f + layer * 0.3f;
-                var p = crate[i];
-                p.transform.SetPositionAndRotation(new Vector3(x, y, z), UnityEngine.Random.rotation);
-                p.SyncBody();
-                p.Body.linearVelocity = Vector3.zero;
-                p.Body.angularVelocity = Vector3.zero;
-            }
+            PackInto(crate, crateArea);
         }
 
         // ================================================================ colisões durante a montagem

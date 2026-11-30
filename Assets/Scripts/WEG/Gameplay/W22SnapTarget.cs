@@ -35,6 +35,10 @@ namespace WEG.W22
         [Header("Parafuso")]
         [Tooltip("O item só conta como montado depois de apertado com a ferramenta.")]
         public bool requiresTightening;
+        [Tooltip("Grupo de parafusos (ex.: TampaTraseira): um aperto com a ferramenta fixa o grupo todo.")]
+        public string screwGroup;
+        [Tooltip("Peça que estes parafusos fixam: ao encaixá-la, os parafusos aparecem posicionados.")]
+        public string fixesPartId;
 
         [System.NonSerialized] public W22Part occupant;
 

@@ -73,13 +73,15 @@ namespace WEG.W22.EditorTools
                     float mass = MassOf(info.partId);
                     rb.mass = mass;
                     rb.linearDamping = 0.05f;
-                    rb.angularDamping = 0.35f;
+                    rb.angularDamping = 0.6f;
                     // Peças pequenas e leves: detecção contínua para não atravessar a bancada.
-                    rb.collisionDetectionMode = mass <= 0.1f ? CollisionDetectionMode.ContinuousDynamic : CollisionDetectionMode.ContinuousSpeculative;
+                    // Detecção contínua em todas: a especulativa deixava ferramentas rápidas atravessarem parede e chão
+                    // e criava contatos fantasmas que lançavam peças na caixa.
+                    rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
                     // Pilhas estáveis (caixa e kit): mais iterações e sem "explosão" ao desencavalar.
                     rb.solverIterations = 12;
                     rb.solverVelocityIterations = 4;
-                    rb.maxDepenetrationVelocity = 0.8f;
+                    rb.maxDepenetrationVelocity = 0.4f;
                     rb.sleepThreshold = 0.01f;
                     var grab = GetOrAdd<XRGrabInteractable>(child.gameObject);
                     // Mão física: a peça segurada colide com bancada e caixa e pode ser arremessada.
@@ -167,7 +169,13 @@ namespace WEG.W22.EditorTools
                     go.transform.SetParent(targetsRoot, false);
                     go.transform.localPosition = m.localPosition;
                     go.transform.localRotation = m.localRotation;
-                    AddTarget(go, id, rule, id == "P12" ? config.smallPartSnapRadius : config.snapRadius);
+                    var tgt = AddTarget(go, id, rule, id == "P12" ? config.smallPartSnapRadius : config.snapRadius);
+                    if (id == "P12")
+                    {
+                        // Parafusos aparecem sozinhos quando a peça que fixam é encaixada; um aperto fixa o grupo.
+                        tgt.screwGroup = key;
+                        tgt.fixesPartId = ScrewFixes(key);
+                    }
                     // Tampa dianteira: padrão (B3T) ou com flange (B35T), cada uma com seus parafusos.
                     if (key == "P06" || key == "TampaDianteira") go.AddComponent<W22VariantOnly>().mounting = W22Mounting.B3T;
                     if (key == "P06F" || key == "TampaDianteiraFlange") go.AddComponent<W22VariantOnly>().mounting = W22Mounting.B35T;
@@ -328,7 +336,21 @@ namespace WEG.W22.EditorTools
             AddTarget(go, id, Rules[id], radius);
         }
 
-        static void AddTarget(GameObject go, string id, AsmRule rule, float radius)
+        static string ScrewFixes(string group)
+        {
+            switch (group)
+            {
+                case "TampaTraseira": return "P05";
+                case "TampaDianteira": return "P06";
+                case "TampaDianteiraFlange": return "P06F";
+                case "TampaDefletora": return "P08";
+                case "CaixaBase": return "P09";
+                case "CaixaTampa": return "P10";
+                default: return null;
+            }
+        }
+
+        static W22SnapTarget AddTarget(GameObject go, string id, AsmRule rule, float radius)
         {
             var t = go.AddComponent<W22SnapTarget>();
             t.partId = id;
@@ -351,6 +373,7 @@ namespace WEG.W22.EditorTools
                     t.orientation = W22OrientationRule.Axis; t.axis = Vector3.up;                 // cabeça para fora
                     t.requiresTightening = true; break;
             }
+            return t;
         }
 
         static Material EnsureOutlineMaterial()
@@ -403,7 +426,7 @@ namespace WEG.W22.EditorTools
 
         static W22GameConfig EnsureConfig()
         {
-            const int CurrentDataVersion = 3;
+            const int CurrentDataVersion = 4;
             var cfg = AssetDatabase.LoadAssetAtPath<W22GameConfig>(ConfigPath);
             if (cfg != null)
             {
@@ -440,9 +463,10 @@ namespace WEG.W22.EditorTools
             cfg.ordersPerShift = 3;
             cfg.didacticPanelsEveryMotor = false;
             cfg.conveyorSpeed = 0.7f;
-            cfg.extraScrewsInKit = 2;
-            cfg.kitIncludesWrongVariant = true;
-            cfg.kitDistractors = 1;
+            // Sem peças que não serão usadas: sem distratoras, sem a tampa da outra versão e sem parafusos soltos.
+            cfg.extraScrewsInKit = 0;
+            cfg.kitIncludesWrongVariant = false;
+            cfg.kitDistractors = 0;
             cfg.gradeMissingPart = 1.5f;
             cfg.gradeMissingScrew = 0.25f;
             cfg.gradeLooseScrew = 0.25f;
@@ -454,7 +478,7 @@ namespace WEG.W22.EditorTools
             cfg.excellentGradeMin = 9f;
             cfg.respawnBelowY = 0.12f;
             cfg.respawnDelay = 2.5f;
-            const string Tighten = " Aperte cada parafuso com a chave combinada 13 mm ou o torquímetro (ponta no parafuso + gatilho).";
+            const string Tighten = " Os parafusos já vêm posicionados: encoste a chave 13 mm ou o torquímetro em qualquer um deles e segure o gatilho para apertar todos.";
             cfg.steps = new[]
             {
                 Step(1, "Preparação do rotor", "Encaixar os dois rolamentos nas posições do eixo.",

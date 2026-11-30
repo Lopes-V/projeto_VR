@@ -286,9 +286,21 @@ namespace WEG.W22.EditorTools
             int c3 = b.Vert(new Vector3(-hx, 0, hz), n, new Vector2(-hx, hz) / tile);
             b.Quad(0, a, c1, c2, c3);
             var go = Obj(name, parent, b, M[mat]);
+            // Colisor grosso atrás da face (paredes, teto, painéis): objeto rápido na mão não atravessa.
+            Thicken(go, 0.5f);
             go.transform.localPosition = center;
             go.transform.localRotation = rot;
             return go;
+        }
+
+        /// <summary>Engrossa o colisor para baixo do Y local (atrás da face), mantendo a face no lugar.</summary>
+        static void Thicken(GameObject go, float thickness)
+        {
+            var bc = go.GetComponent<BoxCollider>();
+            if (bc == null) return;
+            float top = bc.center.y + bc.size.y * 0.5f;
+            bc.size = new Vector3(bc.size.x, thickness, bc.size.z);
+            bc.center = new Vector3(bc.center.x, top - thickness * 0.5f, bc.center.z);
         }
 
         static TextMeshPro Label(Transform parent, string name, string text, Vector3 pos, Quaternion rot, float fontSize, Color color, Vector2 box)
@@ -331,8 +343,8 @@ namespace WEG.W22.EditorTools
 
             var floor = Plane(t, "Piso", "piso", new Vector3(cx, 0, cz), new Vector2(w, d), Quaternion.identity, 2f);
             var floorCol = floor.GetComponent<BoxCollider>();
-            floorCol.center = new Vector3(0, -0.1f, 0);
-            floorCol.size = new Vector3(w, 0.2f, d);
+            floorCol.center = new Vector3(0, -0.5f, 0);
+            floorCol.size = new Vector3(w, 1.0f, d);
             Plane(t, "Teto", "teto", new Vector3(cx, RoomH, cz), new Vector2(w, d), FaceDown, 2f);
 
             // Paredes: parte superior clara + faixa inferior escura.
@@ -480,7 +492,8 @@ namespace WEG.W22.EditorTools
             float cx = (BenchX0 + BenchX1) * 0.5f, cz = (BenchZ0 + BenchZ1) * 0.5f;
             float w = BenchX1 - BenchX0, d = BenchZ1 - BenchZ0;
             // Tampo de madeira + manta de borracha.
-            Box(t, "Tampo", "madeira", new Vector3(cx, BenchTop - 0.024f, cz), new Vector3(w, 0.04f, d), 0.004f);
+            var tampo = Box(t, "Tampo", "madeira", new Vector3(cx, BenchTop - 0.024f, cz), new Vector3(w, 0.04f, d), 0.004f);
+            Thicken(tampo, 0.12f);
             Box(t, "Manta", "manta", new Vector3(cx, BenchTop - 0.002f, cz), new Vector3(w - 0.03f, 0.004f, d - 0.03f), 0.001f);
             // Estrutura de aço.
             float legH = BenchTop - 0.044f;
@@ -508,7 +521,7 @@ namespace WEG.W22.EditorTools
 
             var down = new Vector3(-90f, 0, 0);   // eixo do motor apontando para cima (peças redondas deitadas)
             var alongX = new Vector3(0, 90f, 0);  // eixo do motor ao longo da bancada
-            var screw = new Vector3(0, 0, 90f);   // parafuso deitado
+            // Parafusos não entram na organização: aparecem sozinhos na montagem.
             var specs = new List<SilSpec>
             {
                 new SilSpec("P01", -1.18f, 0.98f, alongX),
@@ -522,10 +535,6 @@ namespace WEG.W22.EditorTools
                 new SilSpec("P10", 0.92f, 0.70f, Vector3.zero),
                 new SilSpec("P11", 1.35f, 0.82f, Vector3.zero),
             };
-            for (int i = 0; i < 4; i++) specs.Add(new SilSpec("P12", -0.50f, 0.53f + i * 0.075f, screw));   // etapa 3
-            for (int i = 0; i < 4; i++) specs.Add(new SilSpec("P12", -0.50f, 0.91f + i * 0.075f, screw));   // etapa 4
-            for (int i = 0; i < 3; i++) specs.Add(new SilSpec("P12", 0.75f, 0.56f + i * 0.08f, screw));     // etapa 5
-            for (int i = 0; i < 8; i++) specs.Add(new SilSpec("P12", 1.08f + (i % 2) * 0.07f, 0.56f + (i / 2) * 0.09f, screw)); // etapa 6
 
             var sil = new GameObject("Silhuetas").transform;
             sil.SetParent(t, false);
@@ -822,7 +831,6 @@ namespace WEG.W22.EditorTools
             var files = new List<string>();
             foreach (var p in Parts) if (p.id != "P04") files.Add(p.file);
             files.Add(FlangeFile);
-            files.AddRange(Distractors);
             for (int i = 0; i < files.Count; i++)
             {
                 var prefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{PartsDir}/{files[i]}.prefab");
@@ -906,7 +914,6 @@ namespace WEG.W22.EditorTools
             var rnd = new System.Random(22);
             var items = new List<string>();
             foreach (var p in Parts) if (p.id != "P04" && p.id != "P12") items.Add(p.file);
-            items.AddRange(Distractors);
             Shuffle(items, rnd);
             var pieces = new GameObject("Pecas").transform;
             pieces.SetParent(t, false);
@@ -939,23 +946,6 @@ namespace WEG.W22.EditorTools
                     pz + (float)(rnd.NextDouble() - 0.5) * 0.05f);
             }
 
-            // Bandeja de parafusos ao lado da caixa (19 parafusos P12).
-            float tx = cx + bw * 0.5f + 0.22f, tz = cz + 0.05f, ty = 0.86f;
-            Box(t, "Bandeja_Suporte", "metal", new Vector3(tx, ty * 0.5f, tz), new Vector3(0.05f, ty, 0.05f), 0.003f);
-            Box(t, "Bandeja_Fundo", "preto", new Vector3(tx, ty + 0.005f, tz), new Vector3(0.26f, 0.01f, 0.18f), 0.003f);
-            Box(t, "Bandeja_Borda_F", "preto", new Vector3(tx, ty + 0.025f, tz - 0.085f), new Vector3(0.26f, 0.04f, 0.01f), 0.002f);
-            Box(t, "Bandeja_Borda_T", "preto", new Vector3(tx, ty + 0.025f, tz + 0.085f), new Vector3(0.26f, 0.04f, 0.01f), 0.002f);
-            Box(t, "Bandeja_Borda_E", "preto", new Vector3(tx - 0.125f, ty + 0.025f, tz), new Vector3(0.01f, 0.04f, 0.18f), 0.002f);
-            Box(t, "Bandeja_Borda_D", "preto", new Vector3(tx + 0.125f, ty + 0.025f, tz), new Vector3(0.01f, 0.04f, 0.18f), 0.002f);
-            var screwPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{PartsDir}/P12_Parafuso.prefab");
-            for (int i = 0; i < 19; i++)
-            {
-                var s = (GameObject)PrefabUtility.InstantiatePrefab(screwPrefab);
-                s.transform.SetParent(pieces, false);
-                s.transform.localRotation = Quaternion.Euler(0, (float)rnd.NextDouble() * 360f, 90f);
-                s.transform.localPosition = new Vector3(tx - 0.09f + (i % 5) * 0.045f + (float)(rnd.NextDouble() - 0.5) * 0.01f, ty + 0.0165f,
-                    tz - 0.06f + (i / 5) * 0.04f);
-            }
         }
 
         static void Shuffle(List<string> l, System.Random rnd)
@@ -997,8 +987,11 @@ namespace WEG.W22.EditorTools
             var sils = new GameObject("Silhuetas_Ferramentas").transform;
             sils.SetParent(t, false);
             float[] toolX = { -0.95f, -0.6f, -0.25f, 0.12f, 0.55f };
+            // Só as ferramentas que a montagem usa (chave 13 mm e torquímetro).
+            int slot = 0;
             for (int i = 0; i < W22ToolFactory.Tools.Length; i++)
-                ToolSilhouette(sils, W22ToolFactory.Tools[i], new Vector3(toolX[i], 1.62f, z - 0.001f));
+                if (W22ToolFactory.Tools[i].canTighten)
+                    ToolSilhouette(sils, W22ToolFactory.Tools[i], new Vector3(toolX[1 + 2 * slot++], 1.62f, z - 0.001f));
             Label(t, "Rotulo_Painel", "PAINEL DE FERRAMENTAS · pendure cada ferramenta na sua silhueta", new Vector3(-0.2f, 1.18f, z - 0.004f),
                 Quaternion.identity, 0.55f, new Color(0.12f, 0.1f, 0.08f), new Vector2(2.4f, 0.07f));
             // Prateleira de potes (rolamentos, graxa).
@@ -1047,6 +1040,7 @@ namespace WEG.W22.EditorTools
             Vector3 top = new Vector3(-2.35f, 0.99f, 1.75f);
             for (int i = 0; i < W22ToolFactory.Tools.Length; i++)
             {
+                if (!W22ToolFactory.Tools[i].canTighten) continue;
                 GameObject prefab;
                 if (!toolPrefabs.TryGetValue(W22ToolFactory.Tools[i].id, out prefab)) continue;
                 var inst = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
