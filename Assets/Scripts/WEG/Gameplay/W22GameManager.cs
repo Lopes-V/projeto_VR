@@ -159,7 +159,7 @@ namespace WEG.W22
                 "<b>1. Organize a oficina:</b> pendure cada ferramenta (sobre o armário vermelho) na sua silhueta do painel e coloque cada peça do motor (caixa amarela e bandeja de parafusos) na sua silhueta da bancada (os parafusos não: eles vêm prontos na montagem).\n\n" +
                 "<b>2. Linha de produção:</b> monte o motor na estação da esteira, atrás de você, levando cada peça para perto do lugar: a prévia <color=#3BE65A>verde</color> mostra onde ela vai e, quase lá, ela encaixa sozinha (ou solte com a prévia verde). Gire a mesa pelas manoplas amarelas. Os parafusos aparecem ao encaixar cada peça: encoste a ponta da <b>parafusadeira</b> num deles e segure o gatilho para apertar todos. Errou? Aperte <b>VOLTAR</b> no console. No fim, aperte <b>ENVIAR MOTOR</b>.\n" +
                 "<color=#3BE65A>verde</color> correto · <color=#FFD21A>amarela</color> fora de ordem · <color=#F2261A>vermelha</color> errado · <color=#33BFFF>azul</color> falta apertar\n\n" +
-                "Grip: pegar (rotor: dá para usar as duas mãos). Gatilho: ferramenta. Analógico esquerdo: andar · direito: virar. Segurando uma peça, o analógico daquela mão aproxima/afasta (frente/trás) e gira (lados); com o gatilho apertado, tomba a peça. Segure o botão Meta (ou ☰) para voltar à posição inicial.",
+                "Grip: pegar (rotor: dá para usar as duas mãos). Gatilho: ferramenta. Ande e vire com o próprio corpo. Segurando uma peça, o analógico daquela mão aproxima/afasta (frente/trás) e gira (lados); com o gatilho apertado, tomba a peça. Segure o botão Meta (ou ☰) para voltar à posição inicial.",
                 "Iniciar", BeginOrganization);
             RefreshHud();
         }
@@ -242,7 +242,7 @@ namespace WEG.W22
             foreach (var p in W22Part.All) if (p.state == W22PartState.Correct) p.SetState(W22PartState.None);
             StartAssembly(run);
             ui.ShowPanel("Organização concluída!", null,
-                "Ferramentas no painel e peças na bancada.\n\nAgora vire-se para a <b>estação da linha</b> (ande com o analógico esquerdo) e monte o 1º motor, etapa por etapa. " +
+                "Ferramentas no painel e peças na bancada.\n\nAgora vire-se para a <b>estação da linha</b> (é só se virar) e monte o 1º motor, etapa por etapa. " +
                 "Gire a mesa pelas manoplas amarelas para alcançar o lado traseiro. Ao terminar, aperte <b>ENVIAR MOTOR</b> no console.\n\n" +
                 $"<b>Etapa 1 · {info?.title}</b>\n{info?.action}",
                 "Começar montagem", null);

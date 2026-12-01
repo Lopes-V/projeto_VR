@@ -7,13 +7,15 @@ using UnityEngine.XR.Interaction.Toolkit.Interactors;
 namespace WEG.W22
 {
     /// <summary>
-    /// Movimento livre pela sala e controle da peça na mão:
-    /// - analógico esquerdo anda, direito gira (contínuo, sem teleporte, sem pulo);
-    /// - segurando uma peça, o analógico daquela mão gira a peça (e deixa de mover/girar o jogador);
+    /// Movimento só com o corpo (andar e virar de verdade na sala) e controle da peça na mão:
+    /// - o analógico não move nem gira o jogador (sem teleporte, sem pulo);
+    /// - segurando uma peça, o analógico daquela mão aproxima/afasta e gira a peça;
     /// - recentralizar (segurar o botão Meta, ou o botão de menu do controle esquerdo) volta à posição inicial.
     /// </summary>
     public class W22Locomotion : MonoBehaviour
     {
+        [Tooltip("Liga andar/virar pelo analógico. Desligado: o jogador se move só com o corpo; o analógico só mexe a peça.")]
+        public bool stickLocomotion = false;
         public float moveSpeed = 1.6f;
         public float turnSpeed = 75f;
         [Tooltip("Velocidade (graus/s) com que o analógico gira a peça na mão.")]
@@ -61,20 +63,21 @@ namespace WEG.W22
                 if (n == "DynamicMoveProvider" || n == "ContinuousMoveProvider")
                 {
                     moveProvider = mb;
-                    mb.enabled = true;
+                    mb.enabled = stickLocomotion;
                     SetProp(mb, "moveSpeed", moveSpeed);
                 }
                 else if (n == "ContinuousTurnProvider")
                 {
                     turnProviders.Add(mb);
-                    mb.enabled = true;
+                    mb.enabled = stickLocomotion;
                     SetProp(mb, "turnSpeed", turnSpeed);
                 }
                 else if (n == "ControllerInputActionManager")
                 {
-                    // Esquerdo: andar. Direito: girar contínuo. Sem modo de teleporte.
+                    // "Movimento contínuo" ligado nas duas mãos desativa as ações de teleporte e de giro do XRI;
+                    // o andar em si fica a cargo do provedor (desligado sem stickLocomotion).
                     bool left = mb.gameObject.name.Contains("Left");
-                    SetProp(mb, "smoothMotionEnabled", left);
+                    SetProp(mb, "smoothMotionEnabled", stickLocomotion ? left : true);
                     SetProp(mb, "smoothTurnEnabled", true);
                 }
             }
@@ -180,9 +183,12 @@ namespace WEG.W22
                 ApplyStick(p, attach, interactor.transform, stick, tilt, Time.deltaTime);
             }
 
-            // Mão que segura a peça não anda/gira o jogador (o analógico dela gira a peça).
-            if (moveProvider != null) moveProvider.enabled = !leftHolding;
-            foreach (var t in turnProviders) if (t != null) t.enabled = !rightHolding;
+            // Com andar pelo analógico ligado, a mão que segura a peça não anda/gira o jogador.
+            if (stickLocomotion)
+            {
+                if (moveProvider != null) moveProvider.enabled = !leftHolding;
+                foreach (var t in turnProviders) if (t != null) t.enabled = !rightHolding;
+            }
 
             // Soltou: o ponto de pegada daquela mão volta ao normal.
             if (attachRest.Count > active.Count)
