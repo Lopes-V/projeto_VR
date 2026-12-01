@@ -19,6 +19,10 @@ namespace WEG.W22
         [Tooltip("Velocidade (graus/s) com que o analógico gira a peça na mão.")]
         public float pieceRotateSpeed = 140f;
         public float deadZone = 0.2f;
+        [Tooltip("Velocidade (m/s) com que o analógico aproxima/afasta a peça na mão.")]
+        public float pushPullSpeed = 0.6f;
+        [Tooltip("Distância mínima e máxima (m) entre a mão e o centro da peça.")]
+        public float minDistance = 0.05f, maxDistance = 1.5f;
 
         XROrigin origin;
         Vector3 spawnPos;
@@ -130,6 +134,28 @@ namespace WEG.W22
             UpdateHeldPieces();
         }
 
+        /// <summary>
+        /// Analógico da mão que segura a peça. X: gira em volta do eixo vertical (no próprio centro).
+        /// Y: aproxima/afasta ao longo da direção do controle; com o gatilho apertado, tomba para frente/trás.
+        /// </summary>
+        public void ApplyStick(W22Part p, Transform attach, Transform hand, Vector2 stick, bool tilt, float dt)
+        {
+            var center = p.WorldCenter;
+            var camRight = origin != null && origin.Camera != null ? Flat(origin.Camera.transform.right) : Vector3.right;
+            float k = pieceRotateSpeed * dt;
+            var r = Quaternion.AngleAxis(-stick.x * k, Vector3.up) * (tilt ? Quaternion.AngleAxis(stick.y * k, camRight) : Quaternion.identity);
+            attach.SetPositionAndRotation(center + r * (attach.position - center), r * attach.rotation);
+
+            if (tilt || Mathf.Abs(stick.y) < deadZone || hand == null) return;
+            var dir = hand.forward;
+            float dist = Vector3.Dot(center - hand.position, dir);
+            float delta = stick.y * pushPullSpeed * dt;
+            // Fora da faixa (ex.: pegou a peça encostada na mão): só deixa ir em direção à faixa.
+            if (delta > 0f && dist + delta > maxDistance) delta = Mathf.Max(0f, maxDistance - dist);
+            if (delta < 0f && dist + delta < minDistance) delta = Mathf.Min(0f, minDistance - dist);
+            attach.position += dir * delta;
+        }
+
         void UpdateHeldPieces()
         {
             bool leftHolding = false, rightHolding = false;
@@ -150,12 +176,8 @@ namespace WEG.W22
                 if (!dev.isValid || !dev.TryGetFeatureValue(CommonUsages.primary2DAxis, out Vector2 stick)) continue;
                 if (stick.magnitude < deadZone) continue;
 
-                // Gira a peça em torno do próprio centro: X = em volta do eixo vertical, Y = para frente/trás (em relação à cabeça).
-                var center = p.WorldCenter;
-                var camRight = origin != null && origin.Camera != null ? Flat(origin.Camera.transform.right) : Vector3.right;
-                float k = pieceRotateSpeed * Time.deltaTime;
-                var r = Quaternion.AngleAxis(-stick.x * k, Vector3.up) * Quaternion.AngleAxis(stick.y * k, camRight);
-                attach.SetPositionAndRotation(center + r * (attach.position - center), r * attach.rotation);
+                bool tilt = dev.TryGetFeatureValue(CommonUsages.trigger, out float trig) && trig > 0.5f;
+                ApplyStick(p, attach, interactor.transform, stick, tilt, Time.deltaTime);
             }
 
             // Mão que segura a peça não anda/gira o jogador (o analógico dela gira a peça).
