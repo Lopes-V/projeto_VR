@@ -33,8 +33,12 @@ namespace WEG.W22
         public BoxCollider crateArea;
         public W22DispatchButton dispatchButton;
 
-        [Tooltip("Desliga andar e girar contínuos pelo joystick (conforto). Teleporte e giro por passos continuam.")]
+        [Tooltip("Movimento livre pelo analógico (sem teleporte e sem pulo) e giro da peça na mão pelo analógico.")]
         public bool disableJoystickLocomotion = true;
+        [Tooltip("Distância (m) em que a peça já encaixa no motor: chegou perto, a prévia fica verde e, ao soltar, ela vai para o lugar.")]
+        public float assemblyAssistRadius = 0.2f;
+        [Tooltip("Mesma ajuda para as silhuetas da bancada e do painel.")]
+        public float organizationAssistRadius = 0.15f;
         [Tooltip("Embaralha a posição das peças na caixa a cada partida (RF01).")]
         public bool shuffleCrate = true;
         [Tooltip("Mostra a prévia translúcida de onde a peça na mão vai encaixar.")]
@@ -132,7 +136,7 @@ namespace WEG.W22
                 if (tool != null) tool.Bind(this);
             }
             if (shuffleCrate) DropIntoCrate();
-            if (disableJoystickLocomotion) ConfigureLocomotion();
+            if (GetComponent<W22Locomotion>() == null) gameObject.AddComponent<W22Locomotion>();
             BuildAudio();
 
             // 1º pedido: já está na estação; as peças são as da bancada.
@@ -151,9 +155,9 @@ namespace WEG.W22
             ui.Build(cam != null ? cam.transform : null);
             ui.ShowPanel("Montagem do Motor WEG W22", null,
                 "<b>1. Organize a oficina:</b> pendure cada ferramenta (sobre o armário vermelho) na sua silhueta do painel e coloque cada peça do motor (caixa amarela e bandeja de parafusos) na sua silhueta da bancada (os parafusos não: eles vêm prontos na montagem).\n\n" +
-                "<b>2. Linha de produção:</b> monte o motor na estação da esteira, atrás de você, encostando cada peça no lugar <b>do lado certo</b> e soltando. Gire a mesa pelas manoplas amarelas. Os parafusos aparecem ao encaixar cada peça: encoste a <b>parafusadeira</b> alinhada num deles e segure o gatilho para apertar todos. Errou? Aperte <b>VOLTAR</b> no console. No fim, aperte <b>ENVIAR MOTOR</b>.\n" +
+                "<b>2. Linha de produção:</b> monte o motor na estação da esteira, atrás de você, levando cada peça para perto do lugar: quando a prévia ficar <color=#3BE65A>verde</color>, solte que ela encaixa sozinha. Gire a mesa pelas manoplas amarelas. Os parafusos aparecem ao encaixar cada peça: encoste a ponta da <b>parafusadeira</b> num deles e segure o gatilho para apertar todos. Errou? Aperte <b>VOLTAR</b> no console. No fim, aperte <b>ENVIAR MOTOR</b>.\n" +
                 "<color=#3BE65A>verde</color> correto · <color=#FFD21A>amarela</color> fora de ordem · <color=#F2261A>vermelha</color> errado · <color=#33BFFF>azul</color> falta apertar\n\n" +
-                "Grip: pegar (rotor: dá para usar as duas mãos). Gatilho: ferramenta. Analógico para a frente: teleporte.",
+                "Grip: pegar (rotor: dá para usar as duas mãos). Gatilho: ferramenta. Analógico esquerdo: andar · direito: virar. Segurando uma peça, o analógico daquela mão gira a peça. Segure o botão Meta (ou ☰) para voltar à posição inicial.",
                 "Iniciar", BeginOrganization);
             RefreshHud();
         }
@@ -236,7 +240,7 @@ namespace WEG.W22
             foreach (var p in W22Part.All) if (p.state == W22PartState.Correct) p.SetState(W22PartState.None);
             StartAssembly(run);
             ui.ShowPanel("Organização concluída!", null,
-                "Ferramentas no painel e peças na bancada.\n\nAgora vire-se para a <b>estação da linha</b> (ou use o teleporte) e monte o 1º motor, etapa por etapa. " +
+                "Ferramentas no painel e peças na bancada.\n\nAgora vire-se para a <b>estação da linha</b> (ande com o analógico esquerdo) e monte o 1º motor, etapa por etapa. " +
                 "Gire a mesa pelas manoplas amarelas para alcançar o lado traseiro. Ao terminar, aperte <b>ENVIAR MOTOR</b> no console.\n\n" +
                 $"<b>Etapa 1 · {info?.title}</b>\n{info?.action}",
                 "Começar montagem", null);
@@ -667,18 +671,7 @@ namespace WEG.W22
                 return;
             }
 
-            // Posição correta inclui a orientação: peça virada errado não encaixa (borda vermelha).
-            if (target.assembly && target.partId == p.partId && !target.OrientationOk(p.transform.rotation, config.orientationTolerance))
-            {
-                p.Detach(true);
-                CountPlaceError();
-                Feedback(W22PartState.WrongPlace, interactor);
-                StartCoroutine(FlashWrong(p));
-                ui.Toast("Peça virada: gire até a prévia ficar verde e solte de novo.", 2.5f);
-                Reevaluate();
-                return;
-            }
-
+            // Chegou perto do lugar certo: encaixa já alinhada (a prévia verde mostra como vai ficar).
             p.AttachTo(target, config.snapAnimTime);
             if (target.assembly)
             {
@@ -725,7 +718,8 @@ namespace WEG.W22
                 if (t.occupant != null && t.occupant != p) continue;
                 if (t.transform.IsChildOf(p.transform)) continue; // ex.: alvos dos rolamentos no próprio rotor
                 float d = Vector3.Distance(center, t.ExpectedCenter(p));
-                if (d > t.radius) continue;
+                float reach = Mathf.Max(t.radius, t.assembly ? assemblyAssistRadius : organizationAssistRadius);
+                if (d > reach) continue;
                 if (t.partId == p.partId && d < dMatch) { dMatch = d; bestMatch = t; }
             }
             // Só encaixa no lugar daquela peça (nunca de longe nem no lugar de outra).
@@ -1004,8 +998,7 @@ namespace WEG.W22
                 if (ghost == null) continue;
                 t.SnapPose(p, out var pos, out var rot);
                 ghost.transform.SetPositionAndRotation(pos, rot);
-                bool sideOk = !t.assembly || t.OrientationOk(p.transform.rotation, config.orientationTolerance);
-                ghostBlock.SetColor(BaseColorId, sideOk ? GhostOk : GhostWrong);
+                ghostBlock.SetColor(BaseColorId, GhostOk);
                 foreach (var r in ghost.GetComponentsInChildren<MeshRenderer>()) r.SetPropertyBlock(ghostBlock);
                 ghost.SetActive(true);
             }
