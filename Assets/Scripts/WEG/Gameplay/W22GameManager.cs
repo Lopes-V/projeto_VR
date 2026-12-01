@@ -133,6 +133,7 @@ namespace WEG.W22
                 if (tool != null) tool.Bind(this);
             }
             if (shuffleCrate) DropIntoCrate();
+            BringToolsWithinReach();
             if (GetComponent<W22Locomotion>() == null) gameObject.AddComponent<W22Locomotion>();
             BuildAudio();
 
@@ -151,8 +152,8 @@ namespace WEG.W22
             var cam = Camera.main;
             ui.Build(cam != null ? cam.transform : null);
             ui.ShowPanel("Montagem do Motor WEG W22", null,
-                "<b>1. Organize a oficina:</b> pendure cada ferramenta (sobre o armário vermelho) na sua silhueta do painel e coloque cada peça do motor (caixa amarela e bandeja de parafusos) na sua silhueta da bancada (os parafusos não: eles vêm prontos na montagem).\n\n" +
-                "<b>2. Linha de produção:</b> monte o motor na estação da esteira, atrás de você, levando cada peça para perto do lugar: a prévia <color=#3BE65A>verde</color> mostra onde ela vai e, quase lá, ela encaixa sozinha (ou solte com a prévia verde). Gire a mesa pelas manoplas amarelas. Os parafusos aparecem ao encaixar cada peça: encoste a ponta da <b>parafusadeira</b> num deles e segure o gatilho para apertar todos. Errou? Aperte <b>VOLTAR</b> no console. No fim, aperte <b>ENVIAR MOTOR</b>.\n" +
+                "<b>1. Organize a oficina:</b> coloque a parafusadeira na silhueta dela, no centro da bancada, e coloque cada peça do motor (caixa amarela e bandeja de parafusos) na sua silhueta da bancada (os parafusos não: eles vêm prontos na montagem).\n\n" +
+                "<b>2. Linha de produção:</b> monte o motor na estação da esteira, atrás de você, levando cada peça para perto do lugar: a prévia <color=#3BE65A>verde</color> mostra onde ela vai e, quase lá, ela encaixa sozinha (ou solte com a prévia verde). Gire a mesa pelas manoplas amarelas. Os parafusos aparecem ao encaixar cada peça: encoste a ponta da <b>parafusadeira</b> num deles para apertar todos (no difícil, segure o botão lateral). Errou? Aperte <b>VOLTAR</b> no console. No fim, aperte <b>ENVIAR MOTOR</b>.\n" +
                 "<color=#3BE65A>verde</color> correto · <color=#FFD21A>amarela</color> fora de ordem · <color=#F2261A>vermelha</color> errado · <color=#33BFFF>azul</color> falta apertar\n\n" +
                 "Gatilho (indicador): pegar (rotor: dá para usar as duas mãos). Botão lateral (grip): ligar a parafusadeira. Ande e vire com o próprio corpo. Segurando uma peça, o analógico daquela mão aproxima/afasta (frente/trás) e gira (lados); com o botão lateral apertado, tomba a peça. Segure o botão Meta (ou ☰) para voltar à posição inicial.",
                 "Escolher nível", ChooseDifficulty);
@@ -961,7 +962,7 @@ namespace WEG.W22
                 float d = DistanceToSegment(p.transform.position + p.transform.up * 0.004f, tool.BitBase, tip);
                 if (d < best) { best = d; screw = p; }
             }
-            if (screw == null) return;
+            if (screw == null) { tool.warned = false; return; }
 
             var holder = tool.Holder;
             if (!tool.canTighten)
@@ -971,15 +972,21 @@ namespace WEG.W22
             }
             if (screw.partId != screw.current.partId || Evaluate(screw.current) != W22PartState.Correct)
             {
-                // Parafuso em lugar errado ou antes da peça que ele fixa.
-                if (!tool.warned) { tool.warned = true; Play(errClip); if (holder != null) holder.SendHapticImpulse(0.6f, 0.15f); }
+                // Parafuso de uma etapa que ainda não chegou.
+                if (!tool.warned)
+                {
+                    tool.warned = true;
+                    Play(errClip);
+                    if (holder != null) holder.SendHapticImpulse(0.6f, 0.15f);
+                    ui.Toast("Estes parafusos são de outra etapa: termine a etapa atual primeiro.", 2.5f);
+                }
                 return;
             }
             tool.tightening = true;
 
             // Um aperto fixa o grupo todo (os 4 parafusos da tampa, por exemplo), girando juntos.
             var group = screw.current.screwGroup;
-            float progress = screw.tightenProgress + dt / Mathf.Max(0.1f, config.tightenTime);
+            float progress = screw.tightenProgress + dt / Mathf.Max(0.1f, config.tightenTime * W22Assist.TightenTimeScale);
             foreach (var t in asmTargets)
             {
                 var s = t.occupant;
@@ -1332,6 +1339,57 @@ namespace WEG.W22
                 if (r != null) return r;
             }
             return null;
+        }
+
+        /// <summary>
+        /// Sem andar pelo analógico, a parafusadeira (no armário à esquerda) e o lugar dela (no painel, atrás da
+        /// bancada) ficavam fora de alcance. Os dois vão para o centro da bancada, deitados: o lugar atrás, a
+        /// ferramenta na frente.
+        /// </summary>
+        void BringToolsWithinReach()
+        {
+            foreach (var tool in W22Part.All)
+            {
+                if (!tool.IsTool) continue;
+                W22SnapTarget home = null;
+                foreach (var t in W22SnapTarget.All)
+                    if (!t.assembly && t.partId == tool.partId) { home = t; break; }
+                if (home == null) continue;
+                var bench = GameObject.Find("Bancada");
+                if (bench == null) continue;
+                float top = BenchTop(new Vector3(0f, 2f, 0.8f));
+                if (float.IsNaN(top)) continue;
+
+                // Lugar: deitado (a face que olhava para a pessoa no painel passa a olhar para cima).
+                var holder = home.transform.parent != null ? home.transform.parent : home.transform;
+                var lay = Quaternion.FromToRotation(Vector3.back, Vector3.up);
+                holder.rotation = lay * holder.rotation;
+                holder.position += new Vector3(0f, 0f, 1.0f) - home.transform.position;
+                // Apoia a ferramenta (na pose de encaixe) no tampo.
+                tool.transform.SetPositionAndRotation(home.transform.position, home.transform.rotation);
+                float lift = top + 0.004f - LowestPoint(tool);
+                holder.position += new Vector3(0f, lift, 0f);
+
+                // Ferramenta: na frente do lugar, mesma pose.
+                var rot = home.transform.rotation;
+                tool.transform.SetPositionAndRotation(home.transform.position + new Vector3(0f, 0f, -0.36f), rot);
+                tool.PlaceAt(tool.transform.position, rot);
+            }
+        }
+
+        static float BenchTop(Vector3 from)
+        {
+            foreach (var h in Physics.RaycastAll(from, Vector3.down, 3f, ~0, QueryTriggerInteraction.Ignore))
+                if (h.collider.GetComponentInParent<W22Part>() == null && h.point.y > 0.5f) return h.point.y;
+            return float.NaN;
+        }
+
+        static float LowestPoint(W22Part p)
+        {
+            float y = float.MaxValue;
+            foreach (var r in p.GetComponentsInChildren<Renderer>())
+                if (r.enabled) y = Mathf.Min(y, r.bounds.min.y);
+            return y == float.MaxValue ? p.transform.position.y : y;
         }
 
         /// <summary>

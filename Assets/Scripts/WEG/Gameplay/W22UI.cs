@@ -264,6 +264,12 @@ namespace WEG.W22
             panel.SetActive(true);
         }
 
+        /// <summary>Coloca de novo o painel aberto na frente da pessoa (ex.: depois de ajustar a oficina à sala).</summary>
+        public void Reposition()
+        {
+            if (PanelOpen) PlacePanel();
+        }
+
         public void HidePanel()
         {
             if (panel != null) panel.SetActive(false);

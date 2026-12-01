@@ -6,6 +6,7 @@ using UnityEngine.XR;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
 using InputDevices = UnityEngine.XR.InputDevices;
 using CommonUsages = UnityEngine.XR.CommonUsages;
+using UnityEngine.XR.OpenXR.Features.Extensions.PerformanceSettings;
 
 namespace WEG.W22
 {
@@ -36,6 +37,7 @@ namespace WEG.W22
         [Range(0f, 1f)] public float foveation = 1f;
 
         XROrigin origin;
+        W22RoomAdapter room;
         Vector3 spawnPos;
         Vector3 spawnForward;
         bool recenterPending;
@@ -101,6 +103,27 @@ namespace WEG.W22
 
             if (grabWithTrigger) SwapGrabAndActivate();
             ApplyFoveation();
+            RequestPerformance();
+
+            // Altura real da pessoa (chão como referência) e oficina ajustada à sala do Quest.
+            if (origin != null)
+            {
+                origin.RequestedTrackingOriginMode = XROrigin.TrackingOriginMode.Floor;
+                room = gameObject.AddComponent<W22RoomAdapter>();
+                room.Init(origin, spawnPos, Mathf.Atan2(spawnForward.x, spawnForward.z) * Mathf.Rad2Deg, FindAnyObjectByType<W22UI>());
+            }
+        }
+
+        /// <summary>Pede ao Quest CPU/GPU em nível alto sustentado (menos quedas de quadro).</summary>
+        static void RequestPerformance()
+        {
+            if (Application.isEditor) return;
+            try
+            {
+                XrPerformanceSettingsFeature.SetPerformanceLevelHint(PerformanceDomain.Cpu, PerformanceLevelHint.SustainedHigh);
+                XrPerformanceSettingsFeature.SetPerformanceLevelHint(PerformanceDomain.Gpu, PerformanceLevelHint.SustainedHigh);
+            }
+            catch (System.Exception e) { Debug.LogWarning("[W22] Dica de desempenho não aplicada: " + e.Message); }
         }
 
         /// <summary>Troca pegar (grip → gatilho) e ativar (gatilho → grip) nas ações do XRI, nas duas mãos.</summary>
@@ -192,7 +215,9 @@ namespace WEG.W22
             if (recenterPending)
             {
                 recenterPending = false;
-                Recenter();
+                // Com mapa da sala: refaz o ajuste onde a pessoa está; sem mapa: volta ao ponto inicial.
+                if (room != null && room.HasRoom) StartCoroutine(AdaptSoon());
+                else Recenter();
             }
             UpdateHeldPieces();
         }
@@ -217,6 +242,12 @@ namespace WEG.W22
             if (delta > 0f && dist + delta > maxDistance) delta = Mathf.Max(0f, maxDistance - dist);
             if (delta < 0f && dist + delta < minDistance) delta = Mathf.Min(0f, minDistance - dist);
             attach.position += dir * delta;
+        }
+
+        System.Collections.IEnumerator AdaptSoon()
+        {
+            yield return new WaitForSecondsRealtime(0.5f); // o Quest atualiza o mapa logo depois de recentralizar
+            if (room == null || !room.Adapt()) Recenter();
         }
 
         void UpdateHeldPieces()

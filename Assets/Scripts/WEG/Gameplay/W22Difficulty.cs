@@ -34,6 +34,12 @@ namespace WEG.W22
         /// <summary>Exige o lado certo da peça para encaixar (a prévia fica laranja quando virada).</summary>
         public static bool RequireOrientation => Level == W22Difficulty.Dificil;
 
+        /// <summary>A parafusadeira aperta só de encostar no parafuso (sem apertar botão).</summary>
+        public static bool AutoDrill => Level != W22Difficulty.Dificil;
+
+        /// <summary>Tempo de aperto (multiplica o da configuração).</summary>
+        public static float TightenTimeScale => Level == W22Difficulty.Facil ? 0.5f : Level == W22Difficulty.Medio ? 0.8f : 1f;
+
         /// <summary>Distância (m) do bit da parafusadeira ao parafuso para apertar.</summary>
         public static float ToolReach => Level == W22Difficulty.Facil ? 0.12f : Level == W22Difficulty.Medio ? 0.08f : 0.06f;
 
@@ -42,11 +48,11 @@ namespace WEG.W22
             switch (d)
             {
                 case W22Difficulty.Facil:
-                    return "<b>Fácil</b> · bancada já organizada, prévia mostra onde cada peça vai, encaixe automático de longe, peça solta fica parada no ar.";
+                    return "<b>Fácil</b> · bancada já organizada, prévia mostra onde cada peça vai, encaixe automático de longe, peça solta fica parada no ar, parafusadeira aperta só de encostar.";
                 case W22Difficulty.Medio:
-                    return "<b>Médio</b> · organize a bancada; prévia verde ao chegar perto, encaixe automático quase no lugar, peça solta fica parada no ar.";
+                    return "<b>Médio</b> · organize a bancada; prévia verde ao chegar perto, encaixe automático quase no lugar, peça solta fica parada no ar, parafusadeira aperta ao encostar.";
                 default:
-                    return "<b>Difícil</b> · organize a bancada; encaixe só bem perto e do lado certo, sem encaixe automático, peças com gravidade.";
+                    return "<b>Difícil</b> · organize a bancada; encaixe só bem perto e do lado certo, sem encaixe automático, peças com gravidade, parafusadeira com o botão lateral.";
             }
         }
     }

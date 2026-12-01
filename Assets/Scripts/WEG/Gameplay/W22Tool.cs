@@ -69,8 +69,10 @@ namespace WEG.W22
         void Update()
         {
             tightening = false;
-            if (active && manager != null && grab.isSelected) manager.TickTool(this, Time.deltaTime);
-            if (active && spinner != null) spinner.Rotate(Vector3.up, spinSpeed * (tightening ? 1f : 0.5f) * Time.deltaTime, Space.Self);
+            // Fácil/médio: basta encostar o bit no parafuso. Difícil: segurar o botão lateral (grip).
+            bool on = active || W22Assist.AutoDrill;
+            if (on && manager != null && grab.isSelected) manager.TickTool(this, Time.deltaTime);
+            if (spinner != null && (tightening || active)) spinner.Rotate(Vector3.up, spinSpeed * (tightening ? 1f : 0.5f) * Time.deltaTime, Space.Self);
         }
     }
 }
