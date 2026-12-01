@@ -35,12 +35,7 @@ namespace WEG.W22
 
         [Tooltip("Movimento livre pelo analógico (sem teleporte e sem pulo) e giro da peça na mão pelo analógico.")]
         public bool disableJoystickLocomotion = true;
-        [Tooltip("Distância (m) em que a peça já encaixa no motor: chegou perto, a prévia fica verde e, ao soltar, ela vai para o lugar.")]
-        public float assemblyAssistRadius = 0.2f;
-        [Tooltip("Mesma ajuda para as silhuetas da bancada e do painel.")]
-        public float organizationAssistRadius = 0.15f;
-        [Tooltip("Distância (m) em que a peça quase encaixada sai da mão e vai sozinha para o lugar.")]
-        public float autoSnapRadius = 0.06f;
+        // Alcance da prévia, encaixe automático, guia e física da peça solta: por nível (W22Assist).
         [Tooltip("Embaralha a posição das peças na caixa a cada partida (RF01).")]
         public bool shuffleCrate = true;
         [Tooltip("Mostra a prévia translúcida de onde a peça na mão vai encaixar.")]
@@ -159,8 +154,8 @@ namespace WEG.W22
                 "<b>1. Organize a oficina:</b> pendure cada ferramenta (sobre o armário vermelho) na sua silhueta do painel e coloque cada peça do motor (caixa amarela e bandeja de parafusos) na sua silhueta da bancada (os parafusos não: eles vêm prontos na montagem).\n\n" +
                 "<b>2. Linha de produção:</b> monte o motor na estação da esteira, atrás de você, levando cada peça para perto do lugar: a prévia <color=#3BE65A>verde</color> mostra onde ela vai e, quase lá, ela encaixa sozinha (ou solte com a prévia verde). Gire a mesa pelas manoplas amarelas. Os parafusos aparecem ao encaixar cada peça: encoste a ponta da <b>parafusadeira</b> num deles e segure o gatilho para apertar todos. Errou? Aperte <b>VOLTAR</b> no console. No fim, aperte <b>ENVIAR MOTOR</b>.\n" +
                 "<color=#3BE65A>verde</color> correto · <color=#FFD21A>amarela</color> fora de ordem · <color=#F2261A>vermelha</color> errado · <color=#33BFFF>azul</color> falta apertar\n\n" +
-                "Grip: pegar (rotor: dá para usar as duas mãos). Gatilho: ferramenta. Ande e vire com o próprio corpo. Segurando uma peça, o analógico daquela mão aproxima/afasta (frente/trás) e gira (lados); com o gatilho apertado, tomba a peça. Segure o botão Meta (ou ☰) para voltar à posição inicial.",
-                "Iniciar", BeginOrganization);
+                "Gatilho (indicador): pegar (rotor: dá para usar as duas mãos). Botão lateral (grip): ligar a parafusadeira. Ande e vire com o próprio corpo. Segurando uma peça, o analógico daquela mão aproxima/afasta (frente/trás) e gira (lados); com o botão lateral apertado, tomba a peça. Segure o botão Meta (ou ☰) para voltar à posição inicial.",
+                "Escolher nível", ChooseDifficulty);
             RefreshHud();
         }
 
@@ -226,6 +221,60 @@ namespace WEG.W22
         }
 
         // ================================================================ fases
+        void ChooseDifficulty()
+        {
+            ui.ShowChoice("Escolha o nível",
+                W22Assist.Describe(W22Difficulty.Facil) + "\n\n" + W22Assist.Describe(W22Difficulty.Medio) + "\n\n" + W22Assist.Describe(W22Difficulty.Dificil),
+                new[] { "Fácil", "Médio", "Difícil" }, i =>
+                {
+                    W22Assist.Level = (W22Difficulty)i;
+                    ApplyDifficulty();
+                    if (W22Assist.Organization) BeginOrganization();
+                    else AutoOrganize();
+                });
+        }
+
+        void ApplyDifficulty()
+        {
+            foreach (var p in W22Part.All)
+            {
+                var tool = p.GetComponent<W22Tool>();
+                if (tool != null) tool.reach = W22Assist.ToolReach;
+            }
+            // Peças soltas (caixa e bancada) param onde estão quando a física não ajuda.
+            if (W22Assist.FloatOnRelease) FreezeLooseParts();
+        }
+
+        void FreezeLooseParts()
+        {
+            foreach (var p in W22Part.All)
+            {
+                if (p.current != null || p.IsHeld || p.shipped) continue;
+                p.Body.linearVelocity = Vector3.zero;
+                p.Body.angularVelocity = Vector3.zero;
+                p.Body.isKinematic = true;
+            }
+        }
+
+        /// <summary>Fácil: a bancada já vem organizada (cada peça e ferramenta na sua silhueta).</summary>
+        void AutoOrganize()
+        {
+            CurrentPhase = Phase.Organization;
+            foreach (var p in W22Part.All) if (p.Grab != null) p.Grab.enabled = true;
+            CacheTargets();
+            foreach (var t in orgTargets)
+            {
+                if (t.occupant != null) continue;
+                foreach (var p in W22Part.All)
+                {
+                    if (p.partId != t.partId || p.current != null || p.shipped || p.IsHeld) continue;
+                    p.AttachTo(t, 0f);
+                    break;
+                }
+            }
+            BeginAssembly();
+        }
+
         void BeginOrganization()
         {
             CurrentPhase = Phase.Organization;
@@ -241,8 +290,8 @@ namespace WEG.W22
             CurrentStep = 1;
             foreach (var p in W22Part.All) if (p.state == W22PartState.Correct) p.SetState(W22PartState.None);
             StartAssembly(run);
-            ui.ShowPanel("Organização concluída!", null,
-                "Ferramentas no painel e peças na bancada.\n\nAgora vire-se para a <b>estação da linha</b> (é só se virar) e monte o 1º motor, etapa por etapa. " +
+            ui.ShowPanel(W22Assist.Organization ? "Organização concluída!" : "Bancada pronta!", null,
+                (W22Assist.Organization ? "Ferramentas no painel e peças na bancada." : "No nível fácil a bancada já vem organizada.") + "\n\nAgora vire-se para a <b>estação da linha</b> (é só se virar) e monte o 1º motor, etapa por etapa. " +
                 "Gire a mesa pelas manoplas amarelas para alcançar o lado traseiro. Ao terminar, aperte <b>ENVIAR MOTOR</b> no console.\n\n" +
                 $"<b>Etapa 1 · {info?.title}</b>\n{info?.action}",
                 "Começar montagem", null);
@@ -668,13 +717,23 @@ namespace WEG.W22
             }
             if (target == null)
             {
-                p.Detach(true);
+                p.Detach(!W22Assist.FloatOnRelease); // fácil/médio: fica parada onde soltou
                 p.SetState(W22PartState.None);
                 Reevaluate();
                 return;
             }
 
-            // Chegou perto do lugar certo: encaixa já alinhada (a prévia verde mostra como vai ficar).
+            // Difícil: precisa estar do lado certo; fácil/médio: encaixa já alinhada.
+            if (W22Assist.RequireOrientation && target.assembly && target.partId == p.partId && !target.OrientationOk(p.transform.rotation, config.orientationTolerance))
+            {
+                p.Detach(!W22Assist.FloatOnRelease);
+                CountPlaceError();
+                Feedback(W22PartState.WrongPlace, interactor);
+                StartCoroutine(FlashWrong(p));
+                ui.Toast("Peça virada: gire até a prévia ficar verde e solte de novo.", 2.5f);
+                Reevaluate();
+                return;
+            }
             p.AttachTo(target, config.snapAnimTime);
             if (target.assembly)
             {
@@ -721,7 +780,7 @@ namespace WEG.W22
                 if (t.occupant != null && t.occupant != p) continue;
                 if (t.transform.IsChildOf(p.transform)) continue; // ex.: alvos dos rolamentos no próprio rotor
                 float d = Vector3.Distance(center, t.ExpectedCenter(p));
-                float reach = Mathf.Max(t.radius, t.assembly ? assemblyAssistRadius : organizationAssistRadius);
+                float reach = Mathf.Max(t.radius, t.assembly ? W22Assist.AssemblyReach : W22Assist.OrganizationReach);
                 if (d > reach) continue;
                 if (t.partId == p.partId && d < dMatch) { dMatch = d; bestMatch = t; }
             }
@@ -745,6 +804,17 @@ namespace WEG.W22
         }
 
         // ================================================================ validação
+        /// <summary>A peça p, colocada agora em t, estaria fora de ordem? (para a cor da prévia antes de soltar)</summary>
+        bool OutOfOrder(W22SnapTarget t)
+        {
+            if (!t.assembly) return false;
+            if (t.step > CurrentStep) return true;
+            if (t.step < CurrentStep) return false;
+            foreach (var o in asmTargets)
+                if (o.step == t.step && o.order < t.order && !o.IsCorrectlyOccupied) return true;
+            return false;
+        }
+
         W22PartState Evaluate(W22SnapTarget t)
         {
             var p = t.occupant;
@@ -982,35 +1052,96 @@ namespace WEG.W22
         // ================================================================ prévia de encaixe (fantasma)
         void UpdateGhosts()
         {
-            if (!snapPreview || config.ghostMaterial == null) return;
             if (ghostBlock == null) ghostBlock = new MaterialPropertyBlock();
-            foreach (var g in ghosts.Values) if (g != null) g.SetActive(false);
-            bool org = CurrentPhase == Phase.Organization;
-            if (!org && !Assembling) return;
+            ghostsUsed.Clear();
             autoSnap.Clear();
-            foreach (var p in W22Part.All)
+            bool org = CurrentPhase == Phase.Organization;
+            if (org || Assembling)
             {
-                if (!p.IsHeld || p.IsTool) continue;
-                var t = FindTarget(p, org ? orgTargets : asmTargets);
-                if (t == null && !org)
+                foreach (var p in W22Part.All)
                 {
-                    var park = FindTarget(p, orgTargets);
-                    if (park != null && park.partId == p.partId) t = park;
+                    if (!p.IsHeld || p.IsTool) continue;
+                    var list = org ? orgTargets : asmTargets;
+                    var t = FindTarget(p, list);
+                    if (t == null && !org)
+                    {
+                        var park = FindTarget(p, orgTargets);
+                        if (park != null && park.partId == p.partId) t = park;
+                    }
+                    bool near = t != null;
+                    bool sideOk = !near || !W22Assist.RequireOrientation || !t.assembly || t.OrientationOk(p.transform.rotation, config.orientationTolerance);
+                    bool early = near && OutOfOrder(t); // peça de uma etapa que ainda não chegou
+
+                    // Quase encaixada: vai sozinha (só depois de a peça ter saído de perto do lugar de onde foi pega).
+                    float auto = W22Assist.AutoSnap;
+                    float d = near ? Vector3.Distance(p.WorldCenter, t.ExpectedCenter(p)) : float.MaxValue;
+                    if (d > auto * 2f) autoSnapArmed.Add(p);
+                    else if (auto > 0f && d <= auto && sideOk && !early && autoSnapArmed.Contains(p)) autoSnap.Add(p);
+
+                    // A própria peça fica verde quando está no lugar certo (laranja se virada, no difícil).
+                    var want = !near ? W22PartState.None : !sideOk ? W22PartState.WrongPlace : early ? W22PartState.WrongOrder : W22PartState.Correct;
+                    if (!heldOutline.TryGetValue(p, out var had) || had != want)
+                    {
+                        heldOutline[p] = want;
+                        if (p.Outline != null) p.Outline.Show(want);
+                    }
+
+                    // Fácil: mostra o destino mesmo de longe (azul), que fica verde ao chegar perto.
+                    var shown = t;
+                    if (shown == null && W22Assist.GuideAlways) shown = NearestFree(p, list);
+                    if (shown == null || !snapPreview || config.ghostMaterial == null) continue;
+                    var ghost = GhostOf(p);
+                    if (ghost == null) continue;
+                    shown.SnapPose(p, out var pos, out var rot);
+                    ghost.transform.SetPositionAndRotation(pos, rot);
+                    ghostBlock.SetColor(BaseColorId, !near ? GhostGuide : !sideOk ? GhostWrong : early ? GhostEarly : GhostOk);
+                    foreach (var r in GhostRenderers(ghost)) r.SetPropertyBlock(ghostBlock);
+                    if (!ghost.activeSelf) ghost.SetActive(true);
+                    ghostsUsed.Add(ghost);
                 }
-                // Quase encaixada: vai sozinha (só depois de a peça ter saído de perto do lugar de onde foi pega).
-                float d = t != null ? Vector3.Distance(p.WorldCenter, t.ExpectedCenter(p)) : float.MaxValue;
-                if (d > autoSnapRadius * 2f) autoSnapArmed.Add(p);
-                else if (d <= autoSnapRadius && autoSnapArmed.Contains(p)) autoSnap.Add(p);
-                if (t == null) continue;
-                var ghost = GhostOf(p);
-                if (ghost == null) continue;
-                t.SnapPose(p, out var pos, out var rot);
-                ghost.transform.SetPositionAndRotation(pos, rot);
-                ghostBlock.SetColor(BaseColorId, GhostOk);
-                foreach (var r in ghost.GetComponentsInChildren<MeshRenderer>()) r.SetPropertyBlock(ghostBlock);
-                ghost.SetActive(true);
+            }
+            // Esconde só as prévias que deixaram de ser usadas (sem ligar/desligar a cada quadro).
+            foreach (var g in ghosts.Values)
+                if (g != null && g.activeSelf && !ghostsUsed.Contains(g)) g.SetActive(false);
+            // Peças que saíram da mão: tira o verde de "no lugar" (o estado real volta pelo Reevaluate).
+            if (heldOutline.Count > 0)
+            {
+                scratch.Clear();
+                foreach (var kv in heldOutline) if (kv.Key == null || !kv.Key.IsHeld) scratch.Add(kv.Key);
+                foreach (var p in scratch)
+                {
+                    heldOutline.Remove(p);
+                    if (p != null && p.Outline != null && p.current == null) p.Outline.Show(p.state);
+                }
             }
             foreach (var p in autoSnap) ReleaseFromHands(p);
+        }
+
+        readonly HashSet<GameObject> ghostsUsed = new HashSet<GameObject>();
+        readonly Dictionary<W22Part, W22PartState> heldOutline = new Dictionary<W22Part, W22PartState>();
+        readonly Dictionary<GameObject, MeshRenderer[]> ghostRenderers = new Dictionary<GameObject, MeshRenderer[]>();
+
+        MeshRenderer[] GhostRenderers(GameObject g)
+        {
+            if (!ghostRenderers.TryGetValue(g, out var rs)) ghostRenderers[g] = rs = g.GetComponentsInChildren<MeshRenderer>(true);
+            return rs;
+        }
+
+        /// <summary>Lugar livre mais próximo para esta peça, sem limite de distância (guia do nível fácil).</summary>
+        W22SnapTarget NearestFree(W22Part p, List<W22SnapTarget> list)
+        {
+            W22SnapTarget best = null;
+            float bestD = float.MaxValue;
+            var c = p.WorldCenter;
+            foreach (var t in list)
+            {
+                if (t == null || !t.isActiveAndEnabled || t.partId != p.partId) continue;
+                if (t.occupant != null && t.occupant != p) continue;
+                if (t.transform.IsChildOf(p.transform)) continue;
+                float d = (c - t.ExpectedCenter(p)).sqrMagnitude;
+                if (d < bestD) { bestD = d; best = t; }
+            }
+            return best;
         }
 
         readonly List<W22Part> autoSnap = new List<W22Part>();
@@ -1033,6 +1164,8 @@ namespace WEG.W22
         static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         static readonly Color GhostOk = new Color(0.35f, 1f, 0.5f, 0.38f);
         static readonly Color GhostWrong = new Color(1f, 0.55f, 0.15f, 0.38f);
+        static readonly Color GhostGuide = new Color(0.3f, 0.7f, 1f, 0.30f);
+        static readonly Color GhostEarly = new Color(1f, 0.85f, 0.15f, 0.36f);
         MaterialPropertyBlock ghostBlock;
 
         GameObject GhostOf(W22Part p)

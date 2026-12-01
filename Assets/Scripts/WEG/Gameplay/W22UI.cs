@@ -38,6 +38,10 @@ namespace WEG.W22
         Button primaryButton, secondaryButton;
         TextMeshProUGUI primaryLabel, secondaryLabel;
         Action onPrimary, onSecondary;
+        readonly List<Button> choiceButtons = new List<Button>();
+        Action<int> onChoice;
+        int hudSeconds = -1, hudScoreValue = int.MinValue;
+        string hudStepText;
         GameObject toast;
         TextMeshProUGUI toastText;
         float toastUntil;
@@ -89,10 +93,23 @@ namespace WEG.W22
 
         public void UpdateHud(float seconds, int score, string step)
         {
-            int m = Mathf.FloorToInt(seconds / 60f), s = Mathf.FloorToInt(seconds % 60f);
-            hudTime.text = $"<size=50%><color=#A9B4C0>TEMPO</color></size>\n{m:00}:{s:00}";
-            hudScore.text = $"<size=50%><color=#A9B4C0>PONTOS</color></size>\n{score}";
-            hudStep.text = step;
+            // Só refaz o texto quando muda (evita lixo de memória e travadas a cada quadro).
+            int total = Mathf.FloorToInt(seconds);
+            if (total != hudSeconds)
+            {
+                hudSeconds = total;
+                hudTime.text = $"<size=50%><color=#A9B4C0>TEMPO</color></size>\n{total / 60:00}:{total % 60:00}";
+            }
+            if (score != hudScoreValue)
+            {
+                hudScoreValue = score;
+                hudScore.text = $"<size=50%><color=#A9B4C0>PONTOS</color></size>\n{score}";
+            }
+            if (step != hudStepText)
+            {
+                hudStepText = step;
+                hudStep.text = step;
+            }
         }
 
         /// <summary>Mensagem curta sob o HUD, some sozinha.</summary>
@@ -169,6 +186,23 @@ namespace WEG.W22
                 cb?.Invoke();
             });
 
+            // Botões de escolha (ex.: nível de dificuldade), lado a lado na parte de baixo.
+            for (int i = 0; i < 3; i++)
+            {
+                int idx = i;
+                var cb = NewButton($"Escolha_{i}", rt, "", 32, i == 1 ? Accent : TabIdle);
+                Anchor((RectTransform)cb.transform, new Vector2(0, 0), new Vector2(0, 0),
+                    new Vector2(40 + i * 305, 28), new Vector2(40 + i * 305 + 285, 100));
+                cb.onClick.AddListener(() =>
+                {
+                    var f = onChoice;
+                    HidePanel();
+                    f?.Invoke(idx);
+                });
+                cb.gameObject.SetActive(false);
+                choiceButtons.Add(cb);
+            }
+
             secondaryButton = NewButton("Botao_Secundario", rt, "Voltar", 30, TabIdle);
             Anchor((RectTransform)secondaryButton.transform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-660, 28), new Vector2(-360, 92));
             secondaryLabel = secondaryButton.GetComponentInChildren<TextMeshProUGUI>();
@@ -184,10 +218,28 @@ namespace WEG.W22
         /// Mostra o painel. tabs = pares (nome da aba, conteúdo); null ou vazio = sem abas.
         /// secondaryLabel opcional cria um segundo botão (ex.: "Continuar montando").
         /// </summary>
+        /// <summary>Painel com até 3 opções lado a lado (ex.: Fácil, Médio, Difícil).</summary>
+        public void ShowChoice(string title, string body, IList<string> options, Action<int> onChosen)
+        {
+            ShowPanel(title, null, body, "", null);
+            primaryButton.gameObject.SetActive(false);
+            secondaryButton.gameObject.SetActive(false);
+            for (int i = 0; i < choiceButtons.Count; i++)
+            {
+                bool has = i < options.Count;
+                choiceButtons[i].gameObject.SetActive(has);
+                if (has) choiceButtons[i].GetComponentInChildren<TextMeshProUGUI>().text = options[i];
+            }
+            onChoice = onChosen;
+        }
+
         public void ShowPanel(string title, IList<KeyValuePair<string, string>> tabs, string body, string buttonLabel, Action onButton,
             string secondaryText = null, Action onSecondaryButton = null)
         {
             PlacePanel();
+            foreach (var cb in choiceButtons) cb.gameObject.SetActive(false);
+            onChoice = null;
+            primaryButton.gameObject.SetActive(true);
             secondaryButton.gameObject.SetActive(!string.IsNullOrEmpty(secondaryText));
             secondaryLabel.text = secondaryText ?? "";
             onSecondary = onSecondaryButton;

@@ -1,8 +1,11 @@
 using System.Collections.Generic;
 using Unity.XR.CoreUtils;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.XR;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
+using InputDevices = UnityEngine.XR.InputDevices;
+using CommonUsages = UnityEngine.XR.CommonUsages;
 
 namespace WEG.W22
 {
@@ -10,7 +13,9 @@ namespace WEG.W22
     /// Movimento só com o corpo (andar e virar de verdade na sala) e controle da peça na mão:
     /// - o analógico não move nem gira o jogador (sem teleporte, sem pulo);
     /// - segurando uma peça, o analógico daquela mão aproxima/afasta e gira a peça;
-    /// - recentralizar (segurar o botão Meta, ou o botão de menu do controle esquerdo) volta à posição inicial.
+    /// - recentralizar (segurar o botão Meta, ou o botão de menu do controle esquerdo) volta à posição inicial;
+    /// - pegar é no gatilho do indicador e "ativar" (parafusadeira) no botão lateral (grip) — o inverso do padrão do XRI;
+    /// - desempenho no Quest: renderização foveada.
     /// </summary>
     public class W22Locomotion : MonoBehaviour
     {
@@ -25,6 +30,10 @@ namespace WEG.W22
         public float pushPullSpeed = 0.6f;
         [Tooltip("Distância mínima e máxima (m) entre a mão e o centro da peça.")]
         public float minDistance = 0.05f, maxDistance = 1.5f;
+        [Tooltip("Pegar com o gatilho (indicador) e ativar a ferramenta com o botão lateral (grip).")]
+        public bool grabWithTrigger = true;
+        [Tooltip("Renderização foveada no Quest (0 = desligada, 1 = máxima): menos pixels na borda da lente, mais quadros por segundo.")]
+        [Range(0f, 1f)] public float foveation = 1f;
 
         XROrigin origin;
         Vector3 spawnPos;
@@ -38,6 +47,8 @@ namespace WEG.W22
         // Pose original do ponto de pegada de cada mão (restaurada ao soltar).
         readonly Dictionary<Transform, Pose> attachRest = new Dictionary<Transform, Pose>();
         readonly List<XRInputSubsystem> subsystems = new List<XRInputSubsystem>();
+        readonly HashSet<Transform> active = new HashSet<Transform>();
+        readonly List<Transform> released = new List<Transform>();
 
         static readonly string[] Disabled =
         {
@@ -87,6 +98,55 @@ namespace WEG.W22
 
             SubsystemManager.GetSubsystems(subsystems);
             foreach (var s in subsystems) s.trackingOriginUpdated += OnTrackingOriginUpdated;
+
+            if (grabWithTrigger) SwapGrabAndActivate();
+            ApplyFoveation();
+        }
+
+        /// <summary>Troca pegar (grip → gatilho) e ativar (gatilho → grip) nas ações do XRI, nas duas mãos.</summary>
+        static void SwapGrabAndActivate()
+        {
+            foreach (var hand in new[] { "Left", "Right" })
+            {
+                var map = FindMap($"XRI {hand} Interaction");
+                if (map == null) continue;
+                string dev = $"<XRController>{{{hand}Hand}}/";
+                Override(map, "Select", dev + "{GripButton}", dev + "{TriggerButton}");
+                Override(map, "Select Value", dev + "{Grip}", dev + "{Trigger}");
+                Override(map, "Activate", dev + "{TriggerButton}", dev + "{GripButton}");
+                Override(map, "Activate Value", dev + "{Trigger}", dev + "{Grip}");
+            }
+        }
+
+        static InputActionMap FindMap(string name)
+        {
+            foreach (var mgr in FindObjectsByType<UnityEngine.XR.Interaction.Toolkit.Inputs.InputActionManager>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                if (mgr.actionAssets != null)
+                    foreach (var asset in mgr.actionAssets)
+                    {
+                        var m = asset != null ? asset.FindActionMap(name) : null;
+                        if (m != null) return m;
+                    }
+            return null;
+        }
+
+        static void Override(InputActionMap map, string action, string from, string to)
+        {
+            var a = map.FindAction(action);
+            if (a == null) return;
+            for (int i = 0; i < a.bindings.Count; i++)
+                if (a.bindings[i].path == from) a.ApplyBindingOverride(i, to);
+        }
+
+        void ApplyFoveation()
+        {
+            var displays = new List<XRDisplaySubsystem>();
+            SubsystemManager.GetSubsystems(displays);
+            foreach (var d in displays)
+            {
+                d.foveatedRenderingFlags = XRDisplaySubsystem.FoveatedRenderingFlags.None;
+                d.foveatedRenderingLevel = foveation;
+            }
         }
 
         void OnDestroy()
@@ -162,7 +222,7 @@ namespace WEG.W22
         void UpdateHeldPieces()
         {
             bool leftHolding = false, rightHolding = false;
-            var active = new HashSet<Transform>();
+            active.Clear();
             foreach (var p in W22Part.All)
             {
                 if (p == null || p.IsTool || !p.IsHeld) continue;
@@ -179,7 +239,8 @@ namespace WEG.W22
                 if (!dev.isValid || !dev.TryGetFeatureValue(CommonUsages.primary2DAxis, out Vector2 stick)) continue;
                 if (stick.magnitude < deadZone) continue;
 
-                bool tilt = dev.TryGetFeatureValue(CommonUsages.trigger, out float trig) && trig > 0.5f;
+                // Tombar: com o botão que não está segurando a peça (grip, se pegar é no gatilho).
+                bool tilt = dev.TryGetFeatureValue(grabWithTrigger ? CommonUsages.gripButton : CommonUsages.triggerButton, out bool mod) && mod;
                 ApplyStick(p, attach, interactor.transform, stick, tilt, Time.deltaTime);
             }
 
@@ -193,10 +254,10 @@ namespace WEG.W22
             // Soltou: o ponto de pegada daquela mão volta ao normal.
             if (attachRest.Count > active.Count)
             {
-                var done = new List<Transform>();
+                released.Clear();
                 foreach (var kv in attachRest)
-                    if (!active.Contains(kv.Key)) done.Add(kv.Key);
-                foreach (var t in done)
+                    if (!active.Contains(kv.Key)) released.Add(kv.Key);
+                foreach (var t in released)
                 {
                     if (t != null) { t.localPosition = attachRest[t].position; t.localRotation = attachRest[t].rotation; }
                     attachRest.Remove(t);
