@@ -62,6 +62,7 @@ namespace WEG.W22
                 {
                     busy = false;
                     Report("Sem permissão para ler a sala: a oficina fica na posição padrão.");
+                    StandardPosition();
                     yield break;
                 }
             }
@@ -78,7 +79,15 @@ namespace WEG.W22
             while (waited < waitForRoom && !HasFloor()) { waited += Time.unscaledDeltaTime; yield return null; }
             yield return new WaitForSecondsRealtime(0.5f); // móveis costumam chegar logo depois do piso
             busy = false;
-            Adapt();
+            if (!Adapt()) StandardPosition();
+        }
+
+        /// <summary>Sem mapa da sala: a pessoa começa no ponto em pé da oficina, olhando para a bancada.</summary>
+        void StandardPosition()
+        {
+            var loco = GetComponent<W22Locomotion>();
+            if (loco != null) loco.Recenter();
+            if (ui != null) ui.Reposition();
         }
 
         bool HasFloor()

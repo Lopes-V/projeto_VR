@@ -33,8 +33,7 @@ namespace WEG.W22
         public BoxCollider crateArea;
         public W22DispatchButton dispatchButton;
 
-        [Tooltip("Movimento livre pelo analógico (sem teleporte e sem pulo) e giro da peça na mão pelo analógico.")]
-        public bool disableJoystickLocomotion = true;
+        // Movimento e controle da peça na mão: W22Locomotion. Ajuste à sala real: W22RoomAdapter.
         // Alcance da prévia, encaixe automático, guia e física da peça solta: por nível (W22Assist).
         [Tooltip("Embaralha a posição das peças na caixa a cada partida (RF01).")]
         public bool shuffleCrate = true;
@@ -81,12 +80,6 @@ namespace WEG.W22
         int orderErrors, placeErrors, inspectionPointsLost;
         AudioSource audioSource;
         AudioClip okClip, errClip, stepClip;
-
-        static readonly string[] SmoothLocomotion =
-        {
-            "ContinuousMoveProvider", "DynamicMoveProvider", "ContinuousTurnProvider",
-            "GrabMoveProvider", "TwoHandedGrabMoveProvider", "ClimbProvider"
-        };
 
         static readonly Dictionary<string, string> PartNames = new Dictionary<string, string>
         {
@@ -152,10 +145,11 @@ namespace WEG.W22
             var cam = Camera.main;
             ui.Build(cam != null ? cam.transform : null);
             ui.ShowPanel("Montagem do Motor WEG W22", null,
-                "<b>1. Organize a oficina:</b> coloque a parafusadeira na silhueta dela, no centro da bancada, e coloque cada peça do motor (caixa amarela e bandeja de parafusos) na sua silhueta da bancada (os parafusos não: eles vêm prontos na montagem).\n\n" +
+                "<b>1. Organize a bancada</b> (médio e difícil; no fácil ela já vem pronta): leve cada peça da caixa amarela e a parafusadeira para a sua silhueta na bancada. Os parafusos não: eles aparecem sozinhos na montagem.\n\n" +
                 "<b>2. Linha de produção:</b> monte o motor na estação da esteira, atrás de você, levando cada peça para perto do lugar: a prévia <color=#3BE65A>verde</color> mostra onde ela vai e, quase lá, ela encaixa sozinha (ou solte com a prévia verde). Gire a mesa pelas manoplas amarelas. Os parafusos aparecem ao encaixar cada peça: encoste a ponta da <b>parafusadeira</b> num deles para apertar todos (no difícil, segure o botão lateral). Errou? Aperte <b>VOLTAR</b> no console. No fim, aperte <b>ENVIAR MOTOR</b>.\n" +
                 "<color=#3BE65A>verde</color> correto · <color=#FFD21A>amarela</color> fora de ordem · <color=#F2261A>vermelha</color> errado · <color=#33BFFF>azul</color> falta apertar\n\n" +
-                "Gatilho (indicador): pegar (rotor: dá para usar as duas mãos). Botão lateral (grip): ligar a parafusadeira. Ande e vire com o próprio corpo. Segurando uma peça, o analógico daquela mão aproxima/afasta (frente/trás) e gira (lados); com o botão lateral apertado, tomba a peça. Segure o botão Meta (ou ☰) para voltar à posição inicial.",
+                "Gatilho (indicador): pegar (rotor: dá para usar as duas mãos). Botão lateral (grip): ligar a parafusadeira. Ande e vire com o próprio corpo. Segurando uma peça, o analógico daquela mão aproxima/afasta (frente/trás) e gira (lados); com o botão lateral apertado, tomba a peça. Segure o botão Meta (ou ☰) para reposicionar a oficina onde você está.\n\n" +
+                "<b>Sala real:</b> com o Space Setup do Quest feito, a oficina se ajusta ao espaço livre do seu ambiente.",
                 "Escolher nível", ChooseDifficulty);
             RefreshHud();
         }
@@ -505,6 +499,7 @@ namespace WEG.W22
             }
             CacheTargets();
             if (r.kitArea != null) PackInto(kit, r.kitArea);
+            if (W22Assist.FloatOnRelease) FreezeLooseParts();
         }
 
         W22Part SpawnPart(string id, W22OrderSpec spec)
@@ -772,8 +767,8 @@ namespace WEG.W22
 
         W22SnapTarget FindTarget(W22Part p, List<W22SnapTarget> list)
         {
-            W22SnapTarget bestMatch = null, bestAny = null;
-            float dMatch = float.MaxValue, dAny = float.MaxValue;
+            W22SnapTarget bestMatch = null;
+            float dMatch = float.MaxValue;
             var center = p.WorldCenter;
             foreach (var t in list)
             {
@@ -1035,7 +1030,24 @@ namespace WEG.W22
             return Mathf.Max(0, s);
         }
 
+        int hudKey = int.MinValue;
+        string hudStep = "";
+
         void RefreshHud()
+        {
+            int ok = 0;
+            if (CurrentPhase == Phase.Organization)
+                foreach (var t in orgTargets) if (t.IsCorrectlyOccupied) ok++;
+            int key = ((((int)CurrentPhase * 64 + CurrentStep) * 64 + ok) * 64 + orgTargets.Count) * 16 + (run != null ? run.index : 15);
+            if (key != hudKey)
+            {
+                hudKey = key;
+                hudStep = BuildHudStep(ok);
+            }
+            ui.UpdateHud(elapsed, Score(), hudStep);
+        }
+
+        string BuildHudStep(int ok)
         {
             string step;
             string order = run != null ? $"Pedido {run.index + 1}/{ShiftCount} · " : "";
@@ -1043,8 +1055,6 @@ namespace WEG.W22
             {
                 case Phase.Start: step = "Leia as instruções"; break;
                 case Phase.Organization:
-                    int ok = 0;
-                    foreach (var t in orgTargets) if (t.IsCorrectlyOccupied) ok++;
                     step = $"Organização · {ok}/{orgTargets.Count} itens no lugar"; break;
                 case Phase.Assembly:
                     var info = config.GetStep(CurrentStep);
@@ -1053,7 +1063,7 @@ namespace WEG.W22
                 case Phase.Shipping: step = $"{order}Esteira em movimento"; break;
                 default: step = "Turno concluído"; break;
             }
-            ui.UpdateHud(elapsed, Score(), step);
+            return step;
         }
 
         // ================================================================ prévia de encaixe (fantasma)
@@ -1067,7 +1077,8 @@ namespace WEG.W22
             {
                 foreach (var p in W22Part.All)
                 {
-                    if (!p.IsHeld || p.IsTool) continue;
+                    // Ferramenta: só tem lugar na organização (na montagem ela é usada, não encaixada).
+                    if (!p.IsHeld || (p.IsTool && !org)) continue;
                     var list = org ? orgTargets : asmTargets;
                     var t = FindTarget(p, list);
                     if (t == null && !org)
@@ -1311,25 +1322,6 @@ namespace WEG.W22
         }
 
         // ================================================================ utilidades
-        /// <summary>Conforto (RNF03): sem andar/girar contínuos; teleporte e giro por passos ficam ligados.</summary>
-        void ConfigureLocomotion()
-        {
-            foreach (var mb in FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include))
-            {
-                if (mb == null) continue;
-                string n = mb.GetType().Name;
-                foreach (var l in SmoothLocomotion)
-                    if (n == l) { mb.enabled = false; break; }
-                if (n == "ControllerInputActionManager")
-                {
-                    // Com o movimento contínuo desligado, o analógico para a frente faz teleporte nas duas mãos.
-                    var t = mb.GetType();
-                    t.GetProperty("smoothMotionEnabled")?.SetValue(mb, false);
-                    t.GetProperty("smoothTurnEnabled")?.SetValue(mb, false);
-                }
-            }
-        }
-
         static Transform FindDeep(Transform root, string name)
         {
             if (root.name == name) return root;

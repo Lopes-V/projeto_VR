@@ -6,8 +6,8 @@ using UnityEngine.XR.Interaction.Toolkit.Interactors;
 namespace WEG.W22
 {
     /// <summary>
-    /// Parafusadeira na mão: com o gatilho apertado, o bit encostado num parafuso e alinhado com ele
-    /// (do lado certo, apontando para dentro do furo), o grupo de parafusos daquela peça é apertado.
+    /// Parafusadeira na mão: com o bit encostado num parafuso, o grupo de parafusos daquela peça é apertado.
+    /// Fácil/médio: basta encostar. Difícil: segurar o botão lateral (grip, que é o "ativar" do XRI).
     /// </summary>
     [RequireComponent(typeof(W22Part))]
     public class W22Tool : MonoBehaviour

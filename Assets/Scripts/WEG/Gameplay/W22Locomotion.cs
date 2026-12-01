@@ -60,14 +60,14 @@ namespace WEG.W22
 
         void Start()
         {
-            origin = FindFirstObjectByType<XROrigin>();
+            origin = FindAnyObjectByType<XROrigin>();
             if (origin != null)
             {
                 spawnPos = origin.transform.position;
                 spawnForward = Flat(origin.transform.forward);
             }
 
-            foreach (var mb in FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            foreach (var mb in FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include))
             {
                 if (mb == null) continue;
                 string n = mb.GetType().Name;
@@ -95,7 +95,7 @@ namespace WEG.W22
                 }
             }
             // Interatores e pontos de teleporte fora de cena (sem arco nem "pulo").
-            foreach (var t in FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            foreach (var t in FindObjectsByType<Transform>(FindObjectsInactive.Include))
                 if (t.name == "Teleport Interactor" || t.name == "Teleporte" || t.name == "Climb") t.gameObject.SetActive(false);
 
             SubsystemManager.GetSubsystems(subsystems);
@@ -143,7 +143,7 @@ namespace WEG.W22
 
         static InputActionMap FindMap(string name)
         {
-            foreach (var mgr in FindObjectsByType<UnityEngine.XR.Interaction.Toolkit.Inputs.InputActionManager>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            foreach (var mgr in FindObjectsByType<UnityEngine.XR.Interaction.Toolkit.Inputs.InputActionManager>(FindObjectsInactive.Include))
                 if (mgr.actionAssets != null)
                     foreach (var asset in mgr.actionAssets)
                     {
