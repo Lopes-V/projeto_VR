@@ -1,0 +1,51 @@
+# Gera o APK do Meta Quest 3 na nuvem (GitHub Actions + GameCI), sem precisar
+# do módulo Android instalado no PC.
+#
+# Uso: GitHub > aba Actions > "Build Quest 3 (APK)" > Run workflow.
+# Ao terminar, baixe o artefato "W22-Quest3-apk" na página da execução.
+#
+# Segredos necessários (Settings > Secrets and variables > Actions):
+#   UNITY_LICENSE  - conteúdo do arquivo C:\ProgramData\Unity\Unity_lic.ulf
+#   UNITY_EMAIL    - e-mail da conta Unity
+#   UNITY_PASSWORD - senha da conta Unity
+name: Build Quest 3 (APK)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Liberar espaço em disco
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-Android-${{ hashFiles('Packages/packages-lock.json') }}
+          restore-keys: Library-Android-
+
+      - uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          unityVersion: 6000.6.8f1
+          targetPlatform: Android
+          androidExportType: androidPackage
+          buildName: W22-Montagem
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: W22-Quest3-apk
+          path: build/Android/*.apk
+          retention-days: 14
