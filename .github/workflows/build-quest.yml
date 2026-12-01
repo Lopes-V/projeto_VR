@@ -38,11 +38,7 @@ jobs:
         with:
           lfs: true
 
-      - uses: actions/cache@v4
-        with:
-          path: Library
-          key: Library-Android-${{ hashFiles('Packages/packages-lock.json') }}
-          restore-keys: Library-Android-
+      # Sem cache da pasta Library: restaurada do cache, a Unity é encerrada ao abrir (erro 137).
 
       - uses: game-ci/unity-builder@v4
         env:
