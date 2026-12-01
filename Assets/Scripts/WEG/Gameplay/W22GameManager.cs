@@ -39,6 +39,8 @@ namespace WEG.W22
         public float assemblyAssistRadius = 0.2f;
         [Tooltip("Mesma ajuda para as silhuetas da bancada e do painel.")]
         public float organizationAssistRadius = 0.15f;
+        [Tooltip("Distância (m) em que a peça quase encaixada sai da mão e vai sozinha para o lugar.")]
+        public float autoSnapRadius = 0.06f;
         [Tooltip("Embaralha a posição das peças na caixa a cada partida (RF01).")]
         public bool shuffleCrate = true;
         [Tooltip("Mostra a prévia translúcida de onde a peça na mão vai encaixar.")]
@@ -155,7 +157,7 @@ namespace WEG.W22
             ui.Build(cam != null ? cam.transform : null);
             ui.ShowPanel("Montagem do Motor WEG W22", null,
                 "<b>1. Organize a oficina:</b> pendure cada ferramenta (sobre o armário vermelho) na sua silhueta do painel e coloque cada peça do motor (caixa amarela e bandeja de parafusos) na sua silhueta da bancada (os parafusos não: eles vêm prontos na montagem).\n\n" +
-                "<b>2. Linha de produção:</b> monte o motor na estação da esteira, atrás de você, levando cada peça para perto do lugar: quando a prévia ficar <color=#3BE65A>verde</color>, solte que ela encaixa sozinha. Gire a mesa pelas manoplas amarelas. Os parafusos aparecem ao encaixar cada peça: encoste a ponta da <b>parafusadeira</b> num deles e segure o gatilho para apertar todos. Errou? Aperte <b>VOLTAR</b> no console. No fim, aperte <b>ENVIAR MOTOR</b>.\n" +
+                "<b>2. Linha de produção:</b> monte o motor na estação da esteira, atrás de você, levando cada peça para perto do lugar: a prévia <color=#3BE65A>verde</color> mostra onde ela vai e, quase lá, ela encaixa sozinha (ou solte com a prévia verde). Gire a mesa pelas manoplas amarelas. Os parafusos aparecem ao encaixar cada peça: encoste a ponta da <b>parafusadeira</b> num deles e segure o gatilho para apertar todos. Errou? Aperte <b>VOLTAR</b> no console. No fim, aperte <b>ENVIAR MOTOR</b>.\n" +
                 "<color=#3BE65A>verde</color> correto · <color=#FFD21A>amarela</color> fora de ordem · <color=#F2261A>vermelha</color> errado · <color=#33BFFF>azul</color> falta apertar\n\n" +
                 "Grip: pegar (rotor: dá para usar as duas mãos). Gatilho: ferramenta. Analógico esquerdo: andar · direito: virar. Segurando uma peça, o analógico daquela mão gira a peça. Segure o botão Meta (ou ☰) para voltar à posição inicial.",
                 "Iniciar", BeginOrganization);
@@ -635,6 +637,7 @@ namespace WEG.W22
                 CurrentPhase = Phase.Assembly;
                 if (dispatchButton != null) dispatchButton.SetReady(false);
             }
+            autoSnapArmed.Remove(p);
             p.Body.interpolation = RigidbodyInterpolation.Interpolate; // movimento suave na mão
             if (p.current != null) p.current.occupant = null;
             p.current = null;
@@ -984,6 +987,7 @@ namespace WEG.W22
             foreach (var g in ghosts.Values) if (g != null) g.SetActive(false);
             bool org = CurrentPhase == Phase.Organization;
             if (!org && !Assembling) return;
+            autoSnap.Clear();
             foreach (var p in W22Part.All)
             {
                 if (!p.IsHeld || p.IsTool) continue;
@@ -993,6 +997,10 @@ namespace WEG.W22
                     var park = FindTarget(p, orgTargets);
                     if (park != null && park.partId == p.partId) t = park;
                 }
+                // Quase encaixada: vai sozinha (só depois de a peça ter saído de perto do lugar de onde foi pega).
+                float d = t != null ? Vector3.Distance(p.WorldCenter, t.ExpectedCenter(p)) : float.MaxValue;
+                if (d > autoSnapRadius * 2f) autoSnapArmed.Add(p);
+                else if (d <= autoSnapRadius && autoSnapArmed.Contains(p)) autoSnap.Add(p);
                 if (t == null) continue;
                 var ghost = GhostOf(p);
                 if (ghost == null) continue;
@@ -1001,6 +1009,24 @@ namespace WEG.W22
                 ghostBlock.SetColor(BaseColorId, GhostOk);
                 foreach (var r in ghost.GetComponentsInChildren<MeshRenderer>()) r.SetPropertyBlock(ghostBlock);
                 ghost.SetActive(true);
+            }
+            foreach (var p in autoSnap) ReleaseFromHands(p);
+        }
+
+        readonly List<W22Part> autoSnap = new List<W22Part>();
+        readonly HashSet<W22Part> autoSnapArmed = new HashSet<W22Part>();
+
+        /// <summary>Tira a peça das mãos; o soltar normal (OnPartReleased) faz o encaixe.</summary>
+        void ReleaseFromHands(W22Part p)
+        {
+            autoSnapArmed.Remove(p);
+            var grab = p.Grab;
+            if (grab == null || grab.interactionManager == null) return;
+            var hands = new List<IXRSelectInteractor>(grab.interactorsSelecting);
+            foreach (var h in hands)
+            {
+                if (h is XRBaseInputInteractor input) input.SendHapticImpulse(0.6f, 0.12f);
+                grab.interactionManager.SelectExit(h, grab);
             }
         }
 
