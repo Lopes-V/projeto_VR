@@ -20,10 +20,10 @@ Cada peça tem **pivô no próprio ponto de encaixe** (requisito do documento, s
 
 | ID | Peça | Etapa | Medida base | Origem | Orç. tri. |
 |---|---|---|---|---|---|
-| P01 | Rotor com eixo (Ø38 x 80 na ponta) | 1 | eixo conforme seção 1; corpo do rotor [PROJ] | WEG + PROJ | 1500 |
-| P02 | Rolamento dianteiro 6308-ZZ (lado acionado) | 1 | furo 40, externo 90, largura 23 | ISO | 600 |
-| P03 | Rolamento traseiro 6207-ZZ (lado oposto) | 1 | furo 35, externo 72, largura 17 | ISO | 500 |
-| P04 | Carcaça com estator bobinado | 2 | H, A, B, C, K [WEG]; corpo aletado [PROJ] | WEG + PROJ | 9000 |
+| P01 | Rotor com eixo (Ø38 x 80 na ponta) | 1 [PROJ, ver seção 7] | eixo conforme seção 1; corpo do rotor [PROJ] | WEG + PROJ | 1500 |
+| P02 | Rolamento dianteiro 6308-ZZ (lado acionado) | 2 [PROJ, ver seção 7] | furo 40, externo 90, largura 23 | ISO | 600 |
+| P03 | Rolamento traseiro 6207-ZZ (lado oposto) | 2 [PROJ, ver seção 7] | furo 35, externo 72, largura 17 | ISO | 500 |
+| P04 | Carcaça com estator bobinado | base fixa (motor-base) | H, A, B, C, K [WEG]; corpo aletado [PROJ] | WEG + PROJ | 9000 |
 | P05 | Tampa traseira | 3 | diâmetro e espessura [PROJ] | PROJ | 2500 |
 | P06 | Tampa dianteira (com aletas e bujão de dreno) | 4 | idem; aletas e bujão [WEG] | WEG + PROJ | 3000 |
 | P07 | Ventilador | 5 | plástico em 63 a 132M [WEG/Brake]; diâmetro [PROJ] | PROJ | 1200 |
@@ -41,8 +41,8 @@ Todos usam `XRSocketInteractor` com filtro por ID de peça. Tolerância de snap 
 
 | Socket | Aceita | Posição (m) | Etapa |
 |---|---|---|---|
-| S-ROT-DE / S-ROT-NDE | P02 / P03 no eixo | z = +0,012 / z = -0,300 [PROJ] | 1 |
-| S-CARC | P01 já montado em P04 | eixo de P04 em z = 0 | 2 |
+| S-ROT-DE / S-ROT-NDE | P02 / P03 no eixo | z = +0,012 / z = -0,300 [PROJ] | 2 [PROJ] |
+| S-CARC | P01 em P04 | eixo de P04 em z = 0 | 1 [PROJ] |
 | S-TR | P05 | face traseira de P04 | 3 |
 | S-DI | P06 | face dianteira de P04 | 4 |
 | S-VENT / S-DEF | P07 / P08 | z traseiro, atrás de P05 | 5 |
@@ -74,7 +74,8 @@ Contagem uma vez por tentativa de encaixe, não contínua (seção 7 do document
 - Dados das etapas e textos em ScriptableObject (`StepData`), conforme RNF.
 
 ## 7. Ordem de montagem e coerência com o motor real
-- Etapas 1 a 7 como no documento. Rolamento dianteiro = 6308-ZZ (lado acionado), traseiro = 6207-ZZ [WEG].
+- Etapas 1 a 7 como no documento, **exceto a ordem das etapas 1 e 2 [PROJ]**: por decisão da equipe (usabilidade, feedback de testadores), o jogo pede primeiro o rotor na carcaça (etapa 1) e depois os rolamentos no eixo (etapa 2). O documento de requisitos original traz a ordem inversa (rolamentos no rotor, depois rotor na carcaça), e exemplos de patentes de outros fabricantes montam o conjunto rotor e rolamento antes de inseri-lo no estator. A ordem industrial real da WEG não foi confirmada. O texto da etapa 2 no jogo avisa que a ordem é didática. Atualizar o documento de requisitos para ficar coerente.
+- Rolamento dianteiro = 6308-ZZ (lado acionado), traseiro = 6207-ZZ [WEG].
 - O documento marca a sequência como didática; a ordem industrial real não foi encontrada em fonte pública. Validar com o manual de IOM da WEG.
 - Olhais e V-ring duplo não entram: na linha Prime só a partir da 225S/M [WEG]. Para o 132M padrão a pesquisa não confirmou.
 

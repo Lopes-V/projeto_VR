@@ -68,6 +68,12 @@ namespace WEG.W22
         Run run;
 
         readonly List<W22SnapTarget> orgTargets = new List<W22SnapTarget>();
+
+        // Destaque do lugar da ferramenta na organização (moldura clara pulsando em volta da silhueta).
+        Transform toolHint;
+        W22SnapTarget toolHintTarget;
+        Material toolHintMat;
+        static readonly int HintColorId = Shader.PropertyToID("_BaseColor");
         readonly List<W22SnapTarget> asmTargets = new List<W22SnapTarget>();
         readonly Dictionary<string, W22Part> templates = new Dictionary<string, W22Part>();
         readonly Dictionary<string, Material> paintCache = new Dictionary<string, Material>();
@@ -169,7 +175,13 @@ namespace WEG.W22
             if (timerRunning && !paused) elapsed += Time.deltaTime;
             UpdateGhosts();
             UpdateRecovery(Time.deltaTime);
+            UpdateToolHint();
             RefreshHud();
+        }
+
+        void OnDestroy()
+        {
+            if (toolHintMat != null) Destroy(toolHintMat);
         }
 
         // ================================================================ pedidos
@@ -283,7 +295,114 @@ namespace WEG.W22
         {
             CurrentPhase = Phase.Organization;
             foreach (var p in W22Part.All) if (p.Grab != null) p.Grab.enabled = true;
+            BuildToolHint();
             RefreshHud();
+        }
+
+        /// <summary>
+        /// A silhueta da ferramenta fica deitada no fundo da bancada e é difícil de achar. Uma moldura clara, pulsando,
+        /// marca o lugar enquanto a ferramenta não estiver nele. Só quatro barras sem colisor (não atrapalham pegar nada).
+        /// </summary>
+        void BuildToolHint()
+        {
+            if (toolHint != null) return;
+            CacheTargets();
+            W22SnapTarget home = null;
+            foreach (var part in W22Part.All)
+            {
+                if (part == null || !part.IsTool) continue;
+                foreach (var t in orgTargets)
+                    if (t.partId == part.partId) { home = t; break; }
+                if (home != null) break;
+            }
+            if (home == null) return;
+
+            // Forma da ferramenta (a mesma malha da silhueta do gerador) e material sem iluminação da silhueta.
+            W22Part tool = null;
+            foreach (var part in W22Part.All)
+                if (part != null && part.IsTool && part.partId == home.partId) { tool = part; break; }
+            if (tool == null) return;
+            var lod = tool.transform.Find("LOD0");
+            var filter = lod != null ? lod.GetComponent<MeshFilter>() : tool.GetComponentInChildren<MeshFilter>();
+            if (filter == null || filter.sharedMesh == null) return;
+            var mesh = filter.sharedMesh;
+
+            var holder = home.transform.parent != null ? home.transform.parent : home.transform;
+            Material src = null;
+            foreach (var r in holder.GetComponentsInChildren<Renderer>())
+                if (r.sharedMaterial != null && r.sharedMaterial.name.Contains("Silhouette")) { src = r.sharedMaterial; break; }
+            if (src == null) { Debug.LogWarning("[W22] Destaque da ferramenta: material da silhueta não encontrado."); return; }
+
+            toolHintTarget = home;
+            toolHintMat = new Material(src) { name = "WEG_Destaque_Ferramenta" };
+            toolHint = new GameObject("Destaque_Ferramenta").transform;
+
+            // Contorno achatado da ferramenta, na pose do ponto de encaixe (mesma conta do gerador: 0,5 mm atrás do dorso da ferramenta).
+            var rot = home.transform.rotation;
+            var plate = new GameObject("Contorno");
+            plate.transform.SetParent(toolHint, false);
+            plate.transform.SetPositionAndRotation(home.transform.position + rot * new Vector3(0f, 0f, mesh.bounds.max.z + 0.0005f), rot);
+            plate.transform.localScale = new Vector3(1.06f, 1.03f, 0.004f);
+            plate.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var pr = plate.AddComponent<MeshRenderer>();
+            var mats = new Material[mesh.subMeshCount];
+            for (int i = 0; i < mats.Length; i++) mats[i] = toolHintMat;
+            pr.sharedMaterials = mats;
+            pr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            pr.receiveShadows = false;
+
+            // Apoia o contorno no tampo da bancada (6 mm acima, para ficar sobre a silhueta original sem brigar com ela).
+            float top = BenchTop(new Vector3(home.transform.position.x, 2f, home.transform.position.z));
+            var pb = pr.bounds;
+            if (!float.IsNaN(top)) plate.transform.position += Vector3.up * (top + 0.006f - pb.min.y);
+            pb = pr.bounds;
+
+            // Moldura em volta do contorno, para ser vista de longe.
+            const float margin = 0.035f, width = 0.012f, height = 0.004f;
+            float y = pb.max.y + 0.002f;
+            float ex = pb.extents.x + margin, ez = pb.extents.z + margin;
+            var c = pb.center;
+            HintBar(new Vector3(c.x, y, c.z + ez), new Vector3(2f * ex + width, height, width));
+            HintBar(new Vector3(c.x, y, c.z - ez), new Vector3(2f * ex + width, height, width));
+            HintBar(new Vector3(c.x + ex, y, c.z), new Vector3(width, height, 2f * ez));
+            HintBar(new Vector3(c.x - ex, y, c.z), new Vector3(width, height, 2f * ez));
+            toolHint.gameObject.SetActive(false); // UpdateToolHint liga no próximo quadro
+
+            if (Debug.isDebugBuild)
+            {
+                var sb = new StringBuilder();
+                foreach (var r in holder.GetComponentsInChildren<Renderer>())
+                    sb.Append("\n   ").Append(r.name).Append(" centro=").Append(r.bounds.center.ToString("F3")).Append(" tamanho=").Append(r.bounds.size.ToString("F3"))
+                      .Append(" estatico=").Append(r.isPartOfStaticBatch).Append(" ativo=").Append(r.enabled && r.gameObject.activeInHierarchy);
+                Debug.Log($"[W22] Destaque da ferramenta: encaixe={home.transform.position.ToString("F3")} euler={rot.eulerAngles.ToString("F0")} mesa={top:F3} " +
+                          $"ferramenta={tool.transform.position.ToString("F3")} contorno novo: centro={pb.center.ToString("F3")} tamanho={pb.size.ToString("F3")}. Silhueta original:{sb}");
+            }
+        }
+
+        void HintBar(Vector3 pos, Vector3 size)
+        {
+            var bar = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            bar.name = "Barra";
+            var col = bar.GetComponent<Collider>();
+            if (col != null) Destroy(col);
+            bar.transform.SetParent(toolHint, false);
+            bar.transform.position = pos;
+            bar.transform.localScale = size;
+            var r = bar.GetComponent<Renderer>();
+            r.sharedMaterial = toolHintMat;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = false;
+        }
+
+        /// <summary>Moldura visível só na organização e enquanto a ferramenta não está no lugar; pulsa para chamar a atenção.</summary>
+        void UpdateToolHint()
+        {
+            if (toolHint == null) return;
+            bool show = CurrentPhase == Phase.Organization && toolHintTarget != null && !toolHintTarget.IsCorrectlyOccupied;
+            if (toolHint.gameObject.activeSelf != show) toolHint.gameObject.SetActive(show);
+            if (!show) return;
+            float k = 0.55f + 0.45f * Mathf.PingPong(Time.time * 1.2f, 1f);
+            toolHintMat.SetColor(HintColorId, new Color(0.55f * k, 0.95f * k, k, 1f)); // azul-claro: o mesmo tom da prévia de encaixe
         }
 
         void BeginAssembly()
@@ -999,7 +1118,7 @@ namespace WEG.W22
             stepCompleting = false;
             ui.HidePanel();
 
-            // Desmonta do último encaixe para o primeiro: o rotor sai antes dos rolamentos e da chaveta que estão nele.
+            // Desmonta do último encaixe para o primeiro (na ordem normal, a chaveta e os rolamentos saem antes do rotor).
             CacheTargets();
             bool fromKit = run.index > 0;
             int slot = 0;
@@ -1196,20 +1315,61 @@ namespace WEG.W22
         }
 
         int hudKey = int.MinValue;
+        int hudSig = -1;
         string hudStep = "";
 
         void RefreshHud()
         {
-            int ok = 0;
+            int ok = 0, sig = 0;
             if (CurrentPhase == Phase.Organization)
-                foreach (var t in orgTargets) if (t.IsCorrectlyOccupied) ok++;
+            {
+                int i = 0;
+                foreach (var t in orgTargets)
+                {
+                    i++;
+                    if (t.IsCorrectlyOccupied) ok++;
+                    else sig = sig * 31 + i; // quais itens faltam: o texto muda mesmo com a mesma contagem
+                }
+            }
             int key = ((((int)CurrentPhase * 64 + CurrentStep) * 64 + ok) * 64 + orgTargets.Count) * 16 + (run != null ? run.index : 15);
-            if (key != hudKey)
+            if (key != hudKey || sig != hudSig)
             {
                 hudKey = key;
+                hudSig = sig;
                 hudStep = BuildHudStep(ok);
             }
             ui.UpdateHud(elapsed, Score(), hudStep);
+        }
+
+        /// <summary>Segunda linha "Falta: Parafusadeira" quando restam 1 ou 2 itens na organização (com mais, só a contagem).</summary>
+        string MissingSuffix(int ok)
+        {
+            int missing = orgTargets.Count - ok;
+            if (missing < 1 || missing > 2) return "";
+            var sb = new StringBuilder("\nFalta: ");
+            bool first = true;
+            foreach (var t in orgTargets)
+            {
+                if (t.IsCorrectlyOccupied) continue;
+                if (!first) sb.Append(", ");
+                sb.Append(ShortName(t.partId));
+                first = false;
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>Nome curto da peça para o HUD ("Parafusadeira com soquete 13 mm" vira "Parafusadeira").</summary>
+        static string ShortName(string partId)
+        {
+            foreach (var p in W22Part.All)
+            {
+                if (p == null || p.partId != partId) continue;
+                var info = p.GetComponent<W22PartInfo>();
+                if (info == null || string.IsNullOrEmpty(info.displayName)) break;
+                int cut = info.displayName.IndexOf(" com ", StringComparison.Ordinal);
+                return cut > 0 ? info.displayName.Substring(0, cut) : info.displayName;
+            }
+            return partId;
         }
 
         string BuildHudStep(int ok)
@@ -1220,7 +1380,7 @@ namespace WEG.W22
             {
                 case Phase.Start: step = "Leia as instruções"; break;
                 case Phase.Organization:
-                    step = $"Organização · {ok}/{orgTargets.Count} itens no lugar"; break;
+                    step = $"Organização · {ok}/{orgTargets.Count} itens no lugar{MissingSuffix(ok)}"; break;
                 case Phase.Assembly:
                     var info = config.GetStep(CurrentStep);
                     step = $"{order}Etapa {CurrentStep}/{LastStep()} · {info?.title}"; break;

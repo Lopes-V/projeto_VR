@@ -31,11 +31,13 @@ namespace WEG.W22.EditorTools
             public AsmRule(int s, int o) { step = s; order = o; }
         }
 
-        // Sequência didática da seção 8 do documento de requisitos.
+        // Sequência didática da seção 8 do documento de requisitos, com uma exceção [PROJ] pedida pela equipe (usabilidade):
+        // o rotor entra na carcaça primeiro (etapa 1) e os rolamentos são encaixados nele depois (etapa 2).
+        // O documento original traz a ordem inversa; a ordem industrial real não foi confirmada.
         static readonly Dictionary<string, AsmRule> Rules = new Dictionary<string, AsmRule>
         {
-            { "P02", new AsmRule(1, 1) }, { "P03", new AsmRule(1, 1) },
-            { "P01", new AsmRule(2, 1) },
+            { "P01", new AsmRule(1, 1) },
+            { "P02", new AsmRule(2, 1) }, { "P03", new AsmRule(2, 1) },
             { "P05", new AsmRule(3, 1) }, { "TampaTraseira", new AsmRule(3, 2) },
             { "P06", new AsmRule(4, 1) }, { "TampaDianteira", new AsmRule(4, 2) },
             { "P06F", new AsmRule(4, 1) }, { "TampaDianteiraFlange", new AsmRule(4, 2) },
@@ -210,7 +212,7 @@ namespace WEG.W22.EditorTools
                 prb.useGravity = false;
             }
 
-            // 4. Alvos presos ao rotor: rolamentos (etapa 1) e chaveta (etapa 7) acompanham o rotor.
+            // 4. Alvos presos ao rotor: rolamentos (etapa 2) e chaveta (etapa 7) acompanham o rotor.
             foreach (var rotor in rotors)
             {
                 AddRotorTarget(rotor.transform, "P02", new Vector3(0, 0, D.DeBearingZ), config.snapRadius);
@@ -494,12 +496,12 @@ namespace WEG.W22.EditorTools
             const string Tighten = " Os parafusos já vêm posicionados: encoste a ponta da parafusadeira em qualquer um deles e segure o gatilho para apertar todos.";
             cfg.steps = new[]
             {
-                Step(1, "Preparação do rotor", "Encaixar os dois rolamentos nas posições do eixo.",
-                    "• Rotor com eixo\n• Rolamento dianteiro 6308-ZZ (lado da ponta de eixo)\n• Rolamento traseiro 6207-ZZ",
-                    "O rotor é a parte girante do motor e transmite o movimento ao exterior por meio do eixo. Os rolamentos apoiam o eixo, reduzem o atrito e permitem que ele gire com estabilidade. Na montagem real, são instalados com cuidado, sem impactos, para não danificar as pistas."),
-                Step(2, "Instalação do rotor na carcaça", "Inserir o conjunto do rotor no interior do estator.",
-                    "• Carcaça com estator bobinado (motor-base)\n• Conjunto do rotor com rolamentos",
+                Step(1, "Instalação do rotor na carcaça", "Inserir o rotor no interior do estator.",
+                    "• Carcaça com estator bobinado (motor-base)\n• Rotor com eixo",
                     "O estator, com seu enrolamento, produz o campo magnético que faz o rotor girar. O rotor deve ser inserido centralizado e sem tocar no enrolamento, para evitar danos."),
+                Step(2, "Rolamentos no eixo", "Encaixar os dois rolamentos nas posições do eixo.",
+                    "• Rotor com eixo (já na carcaça)\n• Rolamento dianteiro 6308-ZZ (lado da ponta de eixo)\n• Rolamento traseiro 6207-ZZ",
+                    "Os rolamentos apoiam o eixo, reduzem o atrito e permitem que o rotor gire com estabilidade. Na montagem real, são instalados com cuidado, sem impactos, para não danificar as pistas. Observação didática: neste simulador os rolamentos são encaixados depois de posicionar o rotor; na fabricação real a ordem pode variar conforme o processo."),
                 Step(3, "Tampa traseira", "Posicionar a tampa traseira e fixá-la com os parafusos.",
                     "• Tampa traseira\n• 4 parafusos",
                     "As tampas fecham a carcaça, alojam os rolamentos e mantêm o rotor centralizado. A tampa traseira fica do lado oposto à ponta de eixo."),

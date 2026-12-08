@@ -3699,7 +3699,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::WEG.W22.W22SnapTarget
   partId: P03
   assembly: 1
-  step: 1
+  step: 2
   order: 1
   radius: 0.07
   orientation: 2
@@ -4879,7 +4879,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::WEG.W22.W22SnapTarget
   partId: P03
   assembly: 1
-  step: 1
+  step: 2
   order: 1
   radius: 0.07
   orientation: 2
@@ -10308,7 +10308,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::WEG.W22.W22SnapTarget
   partId: P02
   assembly: 1
-  step: 1
+  step: 2
   order: 1
   radius: 0.07
   orientation: 2
@@ -27862,7 +27862,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::WEG.W22.W22SnapTarget
   partId: P01
   assembly: 1
-  step: 2
+  step: 1
   order: 1
   radius: 0.1
   orientation: 1
@@ -44618,7 +44618,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::WEG.W22.W22SnapTarget
   partId: P02
   assembly: 1
-  step: 1
+  step: 2
   order: 1
   radius: 0.07
   orientation: 2
