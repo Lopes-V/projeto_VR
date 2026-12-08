@@ -747,9 +747,10 @@ namespace WEG.W22.EditorTools
             var col = cap.AddComponent<BoxCollider>();
             col.size = new Vector3(0.09f, 0.05f, 0.09f);
             Box(c, "Placa", "preto", new Vector3(0, 1.22f, 0), new Vector3(0.01f, 0.13f, 0.36f), 0.003f);
-            Label(c, "Placa_Voltar", "VOLTAR", new Vector3(0.007f, 1.22f, -0.09f), Quaternion.Euler(0, -90f, 0), 0.3f,
+            // Os textos ficam na face -X da placa (a mesma para onde o tampo dos botões se inclina), cada um sobre o seu botão.
+            Label(c, "Placa_Voltar", "VOLTAR", new Vector3(-0.007f, 1.22f, -0.09f), Quaternion.Euler(0, 90f, 0), 0.3f,
                 new Color(1f, 0.82f, 0.2f), new Vector2(0.17f, 0.11f));
-            Label(c, "Placa_Texto", "ENVIAR\nMOTOR", new Vector3(0.007f, 1.22f, 0.08f), Quaternion.Euler(0, -90f, 0), 0.28f,
+            Label(c, "Placa_Texto", "ENVIAR\nMOTOR", new Vector3(-0.007f, 1.22f, 0.08f), Quaternion.Euler(0, 90f, 0), 0.28f,
                 new Color(0.3f, 1f, 0.45f), new Vector2(0.17f, 0.11f));
         }
 
