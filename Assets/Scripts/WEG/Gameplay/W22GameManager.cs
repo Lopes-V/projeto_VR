@@ -54,6 +54,8 @@ namespace WEG.W22
             public BoxCollider kitArea, screwArea, palletBase;
             public TextMeshPro label;
             public W22Part rotor;
+            /// <summary>Peças do kit do pedido (do 2º motor em diante). Os parafusos não entram: nascem e somem com a montagem.</summary>
+            public readonly List<W22Part> kit = new List<W22Part>();
             public float startTime = -1f, endTime;
             public int orderErrors, placeErrors;
             public float grade;
@@ -77,6 +79,7 @@ namespace WEG.W22
         Quaternion palletRotation;
         float elapsed;
         bool timerRunning, stepCompleting;
+        int restartEpoch; // sobe a cada reinício do motor atual: avisos de "etapa concluída" antigos não valem mais
         int orderErrors, placeErrors, inspectionPointsLost;
         AudioSource audioSource;
         AudioClip okClip, errClip, stepClip;
@@ -92,6 +95,9 @@ namespace WEG.W22
         static string NameOf(string id) => PartNames.TryGetValue(id, out var n) ? n : id;
         int ShiftCount => Mathf.Max(1, config.ordersPerShift);
         bool Assembling => CurrentPhase == Phase.Assembly || CurrentPhase == Phase.ReadyToShip;
+
+        /// <summary>Só dá para reiniciar o motor atual durante a montagem (etapas 1 a 7 e motor pronto para enviar).</summary>
+        public bool CanRestartCurrentMotor => Assembling && run != null;
 
         // ================================================================ início
         void Start()
@@ -144,6 +150,9 @@ namespace WEG.W22
 
             var cam = Camera.main;
             ui.Build(cam != null ? cam.transform : null);
+            var menu = GetComponent<W22Menu>();
+            if (menu == null) menu = gameObject.AddComponent<W22Menu>();
+            menu.Init(this, ui, GetComponent<W22Locomotion>());
             ui.ShowPanel("Montagem do Motor WEG W22", null,
                 "<b>1. Organize a bancada</b> (médio e difícil; no fácil ela já vem pronta): leve cada peça da caixa amarela e a parafusadeira para a sua silhueta na bancada. Os parafusos não: eles aparecem sozinhos na montagem.\n\n" +
                 "<b>2. Linha de produção:</b> monte o motor na estação da esteira, atrás de você, levando cada peça para perto do lugar: a prévia <color=#3BE65A>verde</color> mostra onde ela vai e, quase lá, ela encaixa sozinha (ou solte com a prévia verde). Gire a mesa pelas manoplas amarelas. Os parafusos aparecem ao encaixar cada peça: encoste a ponta da <b>parafusadeira</b> num deles para apertar todos (no difícil, segure o botão lateral). Errou? Aperte <b>VOLTAR</b> no console. No fim, aperte <b>ENVIAR MOTOR</b>.\n" +
@@ -156,7 +165,7 @@ namespace WEG.W22
 
         void Update()
         {
-            bool paused = config.pauseTimerOnPanel && ui.PanelOpen;
+            bool paused = config.pauseTimerOnPanel && ui.Blocking;
             if (timerRunning && !paused) elapsed += Time.deltaTime;
             UpdateGhosts();
             UpdateRecovery(Time.deltaTime);
@@ -288,7 +297,9 @@ namespace WEG.W22
             ui.ShowPanel(W22Assist.Organization ? "Organização concluída!" : "Bancada pronta!", null,
                 (W22Assist.Organization ? "Ferramentas no painel e peças na bancada." : "No nível fácil a bancada já vem organizada.") + "\n\nAgora vire-se para a <b>estação da linha</b> (é só se virar) e monte o 1º motor, etapa por etapa. " +
                 "Gire a mesa pelas manoplas amarelas para alcançar o lado traseiro. Ao terminar, aperte <b>ENVIAR MOTOR</b> no console.\n\n" +
-                $"<b>Etapa 1 · {info?.title}</b>\n{info?.action}",
+                $"<b>Etapa 1 · {info?.title}</b>\n{info?.action}\n\n" +
+                // Aqui e não no painel inicial: aquele já enche a caixa de texto (22 px no mínimo); este cabe com a frase a 28 px.
+                "Aperte A e B juntos (controle direito) para abrir o menu: reiniciar a montagem e ligar o teletransporte.",
                 "Começar montagem", null);
         }
 
@@ -314,8 +325,10 @@ namespace WEG.W22
             var info = config.GetStep(CurrentStep);
             Play(stepClip);
             bool last = CurrentStep >= LastStep();
+            int epoch = restartEpoch;
             Action advance = () =>
             {
+                if (epoch != restartEpoch) return; // o motor foi reiniciado enquanto o aviso esperava: não avança
                 stepCompleting = false;
                 foreach (var t in asmTargets)
                     if (t.step == CurrentStep && t.occupant != null) t.occupant.SetState(W22PartState.None);
@@ -355,7 +368,7 @@ namespace WEG.W22
         /// <summary>Chamado pelo botão do console. Com o motor incompleto, pede confirmação.</summary>
         public void RequestDispatch()
         {
-            if (!Assembling || ui.PanelOpen || run == null) return;
+            if (!Assembling || ui.Blocking || run == null) return;
             CacheTargets();
             if (CurrentPhase == Phase.ReadyToShip) { Dispatch(); return; }
             Inspect(run, false, out var summary);
@@ -489,7 +502,8 @@ namespace WEG.W22
                 distractors.RemoveAt(k);
             }
 
-            var kit = new List<W22Part>();
+            var kit = r.kit;
+            kit.Clear();
             foreach (var id in ids)
             {
                 var p = SpawnPart(id, r.spec);
@@ -866,31 +880,19 @@ namespace WEG.W22
         /// </summary>
         public void UndoLast()
         {
-            if (!Assembling || ui.PanelOpen || run == null) return;
+            if (!Assembling || ui.Blocking || run == null) return;
             W22Part p = null;
             while (undoStack.Count > 0)
             {
                 var c = undoStack[undoStack.Count - 1];
                 undoStack.RemoveAt(undoStack.Count - 1);
-                if (c != null && !c.shipped && c.current != null && c.current.assembly) { p = c; break; }
+                if (IsMounted(c)) { p = c; break; }
             }
             if (p == null) { ui.Toast("Nada para voltar.", 2f); Play(errClip); return; }
 
             CacheTargets();
-            RemoveScrewsFor(p.partId);
-            p.current.occupant = null;
-            p.current = null;
-            if (p.Grab != null) p.Grab.enabled = true;
-            p.SetState(W22PartState.None);
-            W22SnapTarget home = null;
-            foreach (var t in orgTargets) if (t.partId == p.partId && t.occupant == null) { home = t; break; }
-            if (home != null) p.AttachTo(home, 0.3f);
-            else
-            {
-                var area = run.kitArea != null ? run.kitArea : crateArea;
-                var c = area.transform.TransformPoint(area.center);
-                p.PlaceAt(c + Vector3.up * 0.25f, RestRotation(p));
-            }
+            DismountPart(p);
+            var home = SendToBench(p, 0);
             if (CurrentPhase == Phase.ReadyToShip)
             {
                 CurrentPhase = Phase.Assembly;
@@ -909,6 +911,169 @@ namespace WEG.W22
             Play(okClip);
             ui.Toast($"{NameOf(p.partId)} voltou para {(home != null ? "a bancada" : "a caixa")}.", 2.5f);
             RefreshHud();
+        }
+
+        // ================================================================ reinício (menu)
+        readonly List<W22Part> restartParts = new List<W22Part>();
+
+        /// <summary>A peça está presa a um ponto de montagem do motor (e não saiu junto com um pedido já enviado)?</summary>
+        static bool IsMounted(W22Part c) => c != null && !c.shipped && c.current != null && c.current.assembly;
+
+        /// <summary>Folga (m) acima do topo da caixa em que uma peça solta ainda conta como "dentro" dela (peça pairando, ou devolvida por cima).</summary>
+        const float AreaTopMargin = 0.3f;
+
+        /// <summary>
+        /// O ponto (mundo) está dentro da caixa (BoxCollider, em qualquer rotação) ou logo acima dela?
+        /// Serve para achar peças soltas que ficariam sobrepostas ao kit arrumado. Sem alocação.
+        /// </summary>
+        static bool IsOverArea(BoxCollider area, Vector3 world)
+        {
+            var l = area.transform.InverseTransformPoint(world) - area.center;
+            var h = area.size * 0.5f;
+            return Mathf.Abs(l.x) <= h.x && Mathf.Abs(l.z) <= h.z && l.y >= -h.y && l.y <= h.y + AreaTopMargin;
+        }
+
+        /// <summary>
+        /// Tira a peça do ponto de montagem: remove os parafusos dela e libera o ponto. Os alvos (CacheTargets)
+        /// precisam estar atualizados. O destino da peça (bancada ou caixa) fica por conta de quem chama.
+        /// </summary>
+        void DismountPart(W22Part p)
+        {
+            RemoveScrewsFor(p.partId);
+            p.current.occupant = null;
+            p.current = null;
+            if (p.Grab != null) p.Grab.enabled = true;
+            p.SetState(W22PartState.None);
+        }
+
+        /// <summary>
+        /// Devolve a peça desmontada à silhueta livre dela na bancada ou, sem silhueta, para cima da caixa
+        /// (slot: altura extra, para peças devolvidas na mesma chamada não nascerem no mesmo ponto).
+        /// Retorna a silhueta usada (null: caixa).
+        /// </summary>
+        W22SnapTarget SendToBench(W22Part p, int slot)
+        {
+            W22SnapTarget home = null;
+            foreach (var t in orgTargets) if (t.partId == p.partId && t.occupant == null) { home = t; break; }
+            if (home != null) p.AttachTo(home, 0.3f);
+            else
+            {
+                var area = run.kitArea != null ? run.kitArea : crateArea;
+                if (area == null) { p.Detach(true); return null; }
+                var c = area.transform.TransformPoint(area.center);
+                p.PlaceAt(c + Vector3.up * (0.25f + 0.12f * slot), RestRotation(p));
+            }
+            return home;
+        }
+
+        /// <summary>
+        /// Menu: reinicia todas as montagens. Recarrega a cena como o botão "Reiniciar" do resultado final (RF16):
+        /// pontuação, tempo, pedidos e peças voltam ao início. W22Assist.Level e W22Locomotion.TeleportPreference
+        /// são estáticos e sobrevivem à recarga (o nível é escolhido de novo no painel inicial).
+        /// </summary>
+        public void RestartAll()
+        {
+            ui.HidePanel();
+            Restart();
+        }
+
+        /// <summary>
+        /// Menu: reinicia só o motor atual. Desmonta tudo que está montado nele (com os parafusos), devolve as peças
+        /// ao lugar de origem (silhueta da bancada no 1º motor, caixa do kit nos seguintes) e volta à etapa 1.
+        /// Nos motores seguintes, peças soltas de fora do kit que estejam dentro da caixa do kit também são rearrumadas com ele.
+        /// Motores já enviados não mudam; cronômetro e pontuação geral continuam. Os erros já cometidos neste motor
+        /// continuam valendo, salvo W22GameConfig.restartMotorKeepsPenalties = false. Retorna false (sem efeito)
+        /// fora da montagem.
+        /// </summary>
+        public bool RestartCurrentMotor()
+        {
+            if (!CanRestartCurrentMotor)
+            {
+                ui.Toast("Reiniciar o motor atual só funciona durante a montagem.", 3f);
+                Play(errClip);
+                return false;
+            }
+
+            // Avisos de "etapa concluída" que ainda esperam (painel ou 0,6 s) deixam de valer.
+            restartEpoch++;
+            stepCompleting = false;
+            ui.HidePanel();
+
+            // Desmonta do último encaixe para o primeiro: o rotor sai antes dos rolamentos e da chaveta que estão nele.
+            CacheTargets();
+            bool fromKit = run.index > 0;
+            int slot = 0;
+            for (int i = undoStack.Count - 1; i >= 0; i--)
+            {
+                var p = undoStack[i];
+                if (!IsMounted(p)) continue;
+                DismountPart(p);
+                if (!fromKit || !run.kit.Contains(p)) SendToBench(p, slot++);
+            }
+            // Passada de segurança: o que ainda ocupa um ponto do motor (fora da pilha) também sai.
+            foreach (var t in asmTargets)
+            {
+                var occ = t.occupant;
+                if (occ == null) continue;
+                if (t.requiresTightening)
+                {
+                    t.occupant = null;
+                    Destroy(occ.gameObject);
+                }
+                else if (IsMounted(occ))
+                {
+                    DismountPart(occ);
+                    if (!fromKit || !run.kit.Contains(occ)) SendToBench(occ, slot++);
+                }
+            }
+
+            // Motor 2 em diante: o kit inteiro volta para a caixa, arrumado de uma vez (PackInto evita sobreposição).
+            if (fromKit)
+            {
+                var area = run.kitArea != null ? run.kitArea : crateArea;
+                restartParts.Clear();
+                foreach (var k in run.kit)
+                {
+                    if (k == null || k.shipped || k.IsHeld) continue; // na mão: continua na mão
+                    k.Detach(true);
+                    restartParts.Add(k);
+                }
+                // Peças de fora do kit largadas dentro da caixa (ex.: uma distratora da caixa principal) entram na arrumação,
+                // senão ficariam sobrepostas ao kit já arrumado. Parafusos (P12) e peças na mão ou presas não contam.
+                if (area != null)
+                    foreach (var o in W22Part.All)
+                    {
+                        if (o == null || o.partId == "P12" || o.shipped || o.IsHeld || o.current != null) continue;
+                        if (restartParts.Contains(o) || !IsOverArea(area, o.WorldCenter)) continue;
+                        restartParts.Add(o);
+                    }
+                if (area != null && restartParts.Count > 0) PackInto(restartParts, area);
+                restartParts.Clear();
+                if (W22Assist.FloatOnRelease) FreezeLooseParts();
+            }
+
+            CurrentPhase = Phase.Assembly;
+            CurrentStep = 1;
+            undoStack.Clear();
+            autoSnapArmed.Clear();
+            if (dispatchButton != null) dispatchButton.SetReady(false);
+            CacheTargets();
+            Reevaluate();
+
+            // Cronômetro geral (elapsed) e descontos da inspeção (inspectionPointsLost) não são mexidos.
+            if (!config.restartMotorKeepsPenalties)
+            {
+                orderErrors = Mathf.Max(0, orderErrors - run.orderErrors);
+                placeErrors = Mathf.Max(0, placeErrors - run.placeErrors);
+                run.orderErrors = 0;
+                run.placeErrors = 0;
+                run.startTime = elapsed;
+            }
+
+            Play(okClip);
+            ui.Toast("Montagem do motor reiniciada. Volte à etapa 1.", 3f);
+            RefreshHud();
+            return true;
         }
 
         // ================================================================ parafusos automáticos
@@ -946,7 +1111,7 @@ namespace WEG.W22
         /// <summary>Chamado a cada quadro enquanto a ferramenta está na mão com o gatilho apertado.</summary>
         public void TickTool(W22Tool tool, float dt)
         {
-            if (CurrentPhase != Phase.Assembly || ui.PanelOpen) return;
+            if (CurrentPhase != Phase.Assembly || ui.Blocking) return;
             W22Part screw = null;
             float best = tool.reach;
             var tip = tool.TipWorld;

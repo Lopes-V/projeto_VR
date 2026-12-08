@@ -94,6 +94,10 @@ namespace WEG.W22
         public float approvedMin = 7f;
         public float excellentGradeMin = 9f;
 
+        [Header("Reinício")]
+        [Tooltip("Ao reiniciar só o motor atual. Verdadeiro: os erros de ordem e de local já cometidos neste motor continuam descontando (como no botão VOLTAR). Falso: os erros deste motor são zerados (e devolvidos à pontuação) e a contagem de tempo do motor recomeça. O cronômetro geral continua correndo nos dois casos.")]
+        public bool restartMotorKeepsPenalties = true;
+
         [Header("Física")]
         [Tooltip("Peça solta abaixo desta altura (m) volta ao lugar depois do atraso.")]
         public float respawnBelowY = 0.12f;

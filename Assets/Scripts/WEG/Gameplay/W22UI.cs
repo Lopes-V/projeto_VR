@@ -20,12 +20,19 @@ namespace WEG.W22
         [Tooltip("O painel aparece à frente de onde o usuário está olhando (bancada ou linha).")]
         public bool panelInFrontOfUser = true;
         public float panelDistance = 0.95f;
+        [Tooltip("Distância (m) à frente da cabeça em que o menu (A + B do controle direito) abre.")]
+        public float menuDistance = 0.8f;
+        public float menuTilt = 8f;
 
         static readonly Color PanelBg = new Color(0.07f, 0.09f, 0.12f, 0.96f);
         static readonly Color Accent = new Color(0.18f, 0.35f, 0.47f, 1f); // azul RAL 5009 clareado
         static readonly Color TabIdle = new Color(0.16f, 0.19f, 0.23f, 1f);
         static readonly Color TextMain = new Color(0.93f, 0.95f, 0.97f, 1f);
         static readonly Color TextSoft = new Color(0.70f, 0.75f, 0.80f, 1f);
+        static readonly Color TextOff = new Color(0.70f, 0.75f, 0.80f, 0.55f); // rótulo de botão do menu desabilitado
+
+        // Medidas do menu (px do canvas, escala 0,001 m/px): botões empilhados de baixo para cima.
+        const float MenuButtonW = 640f, MenuButtonH = 96f, MenuGap = 16f, MenuMargin = 28f, MenuHeader = 100f;
 
         Transform head;
         RectTransform hudRoot;
@@ -46,7 +53,20 @@ namespace WEG.W22
         TextMeshProUGUI toastText;
         float toastUntil;
 
+        // Menu (A + B): canvas próprio. O painel único guarda os callbacks da etapa e da inspeção e seria sobrescrito.
+        GameObject menu;
+        RectTransform menuRt;
+        TextMeshProUGUI menuTitle, menuBody;
+        readonly List<Button> menuButtons = new List<Button>();
+        readonly List<TextMeshProUGUI> menuLabels = new List<TextMeshProUGUI>();
+        Action<int> onMenuPick;
+        TrackedDeviceGraphicRaycaster panelRaycaster;
+
         public bool PanelOpen => panel != null && panel.activeSelf;
+        public bool MenuOpen => menu != null && menu.activeSelf;
+
+        /// <summary>Painel ou menu aberto: o cronômetro pode pausar e ENVIAR, VOLTAR e a parafusadeira ficam bloqueados.</summary>
+        public bool Blocking => PanelOpen || MenuOpen;
 
         public void Build(Transform headTransform)
         {
@@ -54,6 +74,7 @@ namespace WEG.W22
             EnsureEventSystem();
             BuildHud();
             BuildPanel();
+            BuildMenu();
             HidePanel();
         }
 
@@ -141,6 +162,7 @@ namespace WEG.W22
         {
             var canvas = NewCanvas("Painel_Didatico", new Vector2(980, 600), 0.001f);
             panel = canvas.gameObject;
+            panelRaycaster = canvas.GetComponent<TrackedDeviceGraphicRaycaster>();
             var rt = canvas.GetComponent<RectTransform>();
             rt.position = panelPosition;
             rt.rotation = Quaternion.Euler(panelTilt, 0, 0);
@@ -268,6 +290,7 @@ namespace WEG.W22
         public void Reposition()
         {
             if (PanelOpen) PlacePanel();
+            if (MenuOpen) PlaceMenu();
         }
 
         public void HidePanel()
@@ -291,6 +314,110 @@ namespace WEG.W22
             pos.y = Mathf.Max(1.0f, head.position.y - 0.12f);
             rt.position = pos;
             rt.rotation = Quaternion.LookRotation(fwd, Vector3.up) * Quaternion.Euler(panelTilt, 0, 0);
+        }
+
+        // ---------------------------------------------------------------- menu (A + B do controle direito)
+        void BuildMenu()
+        {
+            var canvas = NewCanvas("Menu_Pausa", new Vector2(760, 660), 0.001f);
+            canvas.sortingOrder = 20; // acima do painel (10)
+            menu = canvas.gameObject;
+            menuRt = canvas.GetComponent<RectTransform>();
+            var bg = NewImage("Fundo", menuRt, PanelBg);
+            Stretch(bg.rectTransform, 0, 0, 0, 0);
+            var bar = NewImage("Faixa", menuRt, Accent);
+            Anchor(bar.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, -10), Vector2.zero);
+
+            menuTitle = NewText("Titulo", menuRt, "", 40, TextMain, TextAlignmentOptions.MidlineLeft);
+            menuTitle.fontStyle = FontStyles.Bold;
+            menuTitle.enableAutoSizing = true;
+            menuTitle.fontSizeMin = 26;
+            menuTitle.fontSizeMax = 40;
+            menuTitle.overflowMode = TextOverflowModes.Ellipsis;
+            Anchor(menuTitle.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(40, -88), new Vector2(-40, -24));
+
+            // Texto de apoio (estado do teletransporte, explicações): nunca abaixo de 26 px. A posição muda com o nº de botões.
+            menuBody = NewText("Texto", menuRt, "", 30, TextMain, TextAlignmentOptions.TopLeft);
+            menuBody.enableAutoSizing = true;
+            menuBody.fontSizeMin = 26;
+            menuBody.fontSizeMax = 30;
+
+            // Até 4 botões verticais, criados uma vez (ShowMenu só liga, posiciona e troca o rótulo).
+            for (int i = 0; i < 4; i++)
+            {
+                int idx = i;
+                var b = NewButton($"Opcao_{i}", menuRt, "", 36, TabIdle);
+                var label = b.GetComponentInChildren<TextMeshProUGUI>();
+                label.enableAutoSizing = true;
+                label.fontSizeMin = 30;
+                label.fontSizeMax = 36;
+                b.onClick.AddListener(() => PickMenu(idx));
+                menuButtons.Add(b);
+                menuLabels.Add(label);
+            }
+            HideMenu();
+        }
+
+        /// <summary>
+        /// Mostra o menu com um botão por rótulo (até 4). enabled pode ser null (todos ativos); botão desabilitado fica apagado e não clica.
+        /// O clique chama onPick(índice) e NÃO esconde o menu: quem chama decide (trocar de tela, fechar). Ao abrir, o menu aparece a
+        /// menuDistance da cabeça e fica parado no mundo; chamar de novo com o menu aberto só troca o conteúdo.
+        /// </summary>
+        public void ShowMenu(string title, string body, IList<string> labels, IList<bool> enabled, Action<int> onPick)
+        {
+            if (menu == null) return;
+            if (!MenuOpen) PlaceMenu();
+            int n = labels != null ? Mathf.Min(labels.Count, menuButtons.Count) : 0;
+            menuTitle.text = title;
+            menuBody.text = body;
+            for (int i = 0; i < menuButtons.Count; i++)
+            {
+                bool has = i < n;
+                menuButtons[i].gameObject.SetActive(has);
+                if (!has) continue;
+                bool on = enabled == null || i >= enabled.Count || enabled[i];
+                menuButtons[i].interactable = on;
+                menuLabels[i].text = labels[i];
+                menuLabels[i].color = on ? TextMain : TextOff;
+                float y = MenuMargin + (n - 1 - i) * (MenuButtonH + MenuGap); // o 1º botão fica no alto, o último embaixo
+                Anchor((RectTransform)menuButtons[i].transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0),
+                    new Vector2(-MenuButtonW * 0.5f, y), new Vector2(MenuButtonW * 0.5f, y + MenuButtonH));
+            }
+            // O texto ocupa o espaço entre o título e o botão de cima.
+            Anchor(menuBody.rectTransform, Vector2.zero, Vector2.one,
+                new Vector2(40, MenuMargin + n * (MenuButtonH + MenuGap)), new Vector2(-40, -MenuHeader));
+            onMenuPick = onPick;
+            // Com o menu aberto o raio não pode clicar no painel que está atrás dele.
+            if (panelRaycaster != null) panelRaycaster.enabled = false;
+            menu.SetActive(true);
+        }
+
+        public void HideMenu()
+        {
+            if (menu != null) menu.SetActive(false);
+            if (panelRaycaster != null) panelRaycaster.enabled = true;
+            onMenuPick = null;
+        }
+
+        void PickMenu(int index)
+        {
+            var cb = onMenuPick;
+            cb?.Invoke(index);
+        }
+
+        void PlaceMenu()
+        {
+            if (head == null)
+            {
+                menuRt.SetPositionAndRotation(panelPosition, Quaternion.Euler(menuTilt, 0, 0));
+                return;
+            }
+            var fwd = Vector3.ProjectOnPlane(head.forward, Vector3.up);
+            if (fwd.sqrMagnitude < 1e-4f) fwd = Vector3.forward;
+            fwd.Normalize();
+            var pos = head.position + fwd * menuDistance;
+            pos.y = Mathf.Max(1.0f, head.position.y - 0.1f);
+            menuRt.SetPositionAndRotation(pos, Quaternion.LookRotation(fwd, Vector3.up) * Quaternion.Euler(menuTilt, 0, 0));
         }
 
         void SelectTab(int idx)
