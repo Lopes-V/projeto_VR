@@ -728,6 +728,7 @@ namespace WEG.W22.EditorTools
             var c = new GameObject("Console_Estacao").transform;
             c.SetParent(parent, false);
             c.localPosition = new Vector3(-0.95f, 0f, -0.25f);
+            c.localRotation = Quaternion.Euler(0, 180f, 0); // pedido da equipe: placa e botões viram 180° (antes olhavam para +X)
             Box(c, "Base", "metal", new Vector3(0, 0.01f, 0), new Vector3(0.36f, 0.02f, 0.36f), 0.003f);
             Box(c, "Coluna", "metal", new Vector3(0, 0.47f, 0), new Vector3(0.1f, 0.92f, 0.1f), 0.003f);
             Box(c, "Faixa", "amarelo", new Vector3(0, 0.6f, 0), new Vector3(0.104f, 0.06f, 0.104f), 0f);
