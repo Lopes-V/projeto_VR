@@ -102,6 +102,10 @@ namespace WEG.W22
         [Tooltip("Peça solta abaixo desta altura (m) volta ao lugar depois do atraso.")]
         public float respawnBelowY = 0.12f;
         public float respawnDelay = 2.5f;
+        [Tooltip("Chão (m): a peça na mão não passa daqui para baixo. As paredes continuam atravessáveis na mão.")]
+        public float heldFloorY = 0f;
+        [Tooltip("Teto (m): a peça na mão não passa daqui para cima (sala de 3,6 m, ver W22WorkshopGenerator).")]
+        public float heldCeilingY = 3.6f;
 
         [Header("Materiais")]
         [Tooltip("Pintura padrão das peças (trocada pela cor do pedido).")]

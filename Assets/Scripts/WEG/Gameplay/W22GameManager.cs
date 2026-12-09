@@ -846,7 +846,7 @@ namespace WEG.W22
             }
             if (target == null)
             {
-                p.Detach(!W22Assist.FloatOnRelease); // fácil/médio: fica parada onde soltou
+                ReleaseLoose(p); // fácil/médio: fica parada onde soltou (fora de estruturas)
                 p.SetState(W22PartState.None);
                 Reevaluate();
                 return;
@@ -855,7 +855,7 @@ namespace WEG.W22
             // Difícil: precisa estar do lado certo; fácil/médio: encaixa já alinhada.
             if (W22Assist.RequireOrientation && target.assembly && target.partId == p.partId && !target.OrientationOk(p.transform.rotation, config.orientationTolerance))
             {
-                p.Detach(!W22Assist.FloatOnRelease);
+                ReleaseLoose(p);
                 CountPlaceError();
                 Feedback(W22PartState.WrongPlace, interactor);
                 StartCoroutine(FlashWrong(p));
@@ -891,6 +891,26 @@ namespace WEG.W22
             if (CurrentPhase == Phase.Organization && OrganizationDone()) BeginAssembly();
             else if (CurrentPhase == Phase.Assembly && StepDone(CurrentStep)) CompleteStep();
         }
+
+        /// <summary>
+        /// Peça solta sem encaixar: se ela ficou dentro de uma estrutura (parede, bancada, estante...), é empurrada para fora
+        /// pela menor saída. Se a saída for para fora da sala, volta ao lugar dela; senão, fica solta (parada ou com gravidade).
+        /// </summary>
+        void ReleaseLoose(W22Part p)
+        {
+            p.PushOutOfStructures();
+            if (IsOutsideRoom(p.transform.position))
+            {
+                p.Detach(true);
+                Recover(p);
+                return;
+            }
+            p.Detach(!W22Assist.FloatOnRelease);
+        }
+
+        /// <summary>Posição fora da sala (passou da parede, do chão ou do teto).</summary>
+        static bool IsOutsideRoom(Vector3 pos) =>
+            pos.y < -0.3f || pos.y > 3.5f || pos.x < -4.45f || pos.x > 4.45f || pos.z < -5.75f || pos.z > 2.15f;
 
         void CountPlaceError()
         {
@@ -1560,8 +1580,7 @@ namespace WEG.W22
                 if (p.shipped || p.current != null || p.IsHeld || p.Body.isKinematic) continue;
                 var pos = p.transform.position;
                 // Fora da sala (passou da parede ou do chão): volta na hora.
-                bool outside = pos.y < -0.3f || pos.y > 3.5f || pos.x < -4.45f || pos.x > 4.45f || pos.z < -5.75f || pos.z > 2.15f;
-                if (outside) { scratch.Add(p); continue; }
+                if (IsOutsideRoom(pos)) { scratch.Add(p); continue; }
                 if (pos.y > config.respawnBelowY) continue;
                 fallTimers.TryGetValue(p, out float t);
                 t += dt;
