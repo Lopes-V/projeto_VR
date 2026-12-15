@@ -69,15 +69,15 @@ MonoBehaviour:
   dataVersion: 6
   steps:
   - step: 1
-    title: "Prepara\xE7\xE3o do rotor"
-    action: "Encaixar os dois rolamentos nas posi\xE7\xF5es do eixo."
-    parts: "\u2022 Rotor com eixo\n\u2022 Rolamento dianteiro 6308-ZZ (lado da ponta de eixo)\n\u2022 Rolamento traseiro 6207-ZZ"
-    explanation: "O rotor \xE9 a parte girante do motor e transmite o movimento ao exterior por meio do eixo. Os rolamentos apoiam o eixo, reduzem o atrito e permitem que ele gire com estabilidade. Na montagem real, s\xE3o instalados com cuidado, sem impactos, para n\xE3o danificar as pistas."
-  - step: 2
     title: "Instala\xE7\xE3o do rotor na carca\xE7a"
-    action: Inserir o conjunto do rotor no interior do estator.
-    parts: "\u2022 Carca\xE7a com estator bobinado (motor-base)\n\u2022 Conjunto do rotor com rolamentos"
+    action: "Inserir o rotor no interior do estator."
+    parts: "\u2022 Carca\xE7a com estator bobinado (motor-base)\n\u2022 Rotor com eixo"
     explanation: "O estator, com seu enrolamento, produz o campo magn\xE9tico que faz o rotor girar. O rotor deve ser inserido centralizado e sem tocar no enrolamento, para evitar danos."
+  - step: 2
+    title: "Rolamentos no eixo"
+    action: "Encaixar os dois rolamentos nas posi\xE7\xF5es do eixo."
+    parts: "\u2022 Rotor com eixo (j\xE1 na carca\xE7a)\n\u2022 Rolamento dianteiro 6308-ZZ (lado da ponta de eixo)\n\u2022 Rolamento traseiro 6207-ZZ"
+    explanation: "Os rolamentos apoiam o eixo, reduzem o atrito e permitem que o rotor gire com estabilidade. Na montagem real, s\xE3o instalados com cuidado, sem impactos, para n\xE3o danificar as pistas. Observa\xE7\xE3o did\xE1tica: neste simulador os rolamentos s\xE3o encaixados depois de posicionar o rotor; na fabrica\xE7\xE3o real a ordem pode variar conforme o processo."
   - step: 3
     title: Tampa traseira
     action: "Posicionar a tampa traseira e fix\xE1-la com os parafusos. Os parafusos j\xE1 v\xEAm posicionados: encoste a ponta da parafusadeira em qualquer um deles e segure o gatilho para apertar todos."

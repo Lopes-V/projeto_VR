@@ -728,6 +728,7 @@ namespace WEG.W22.EditorTools
             var c = new GameObject("Console_Estacao").transform;
             c.SetParent(parent, false);
             c.localPosition = new Vector3(-0.95f, 0f, -0.25f);
+            c.localRotation = Quaternion.Euler(0, 180f, 0); // pedido da equipe: placa e botões viram 180° (antes olhavam para +X)
             Box(c, "Base", "metal", new Vector3(0, 0.01f, 0), new Vector3(0.36f, 0.02f, 0.36f), 0.003f);
             Box(c, "Coluna", "metal", new Vector3(0, 0.47f, 0), new Vector3(0.1f, 0.92f, 0.1f), 0.003f);
             Box(c, "Faixa", "amarelo", new Vector3(0, 0.6f, 0), new Vector3(0.104f, 0.06f, 0.104f), 0f);
@@ -746,9 +747,10 @@ namespace WEG.W22.EditorTools
             var col = cap.AddComponent<BoxCollider>();
             col.size = new Vector3(0.09f, 0.05f, 0.09f);
             Box(c, "Placa", "preto", new Vector3(0, 1.22f, 0), new Vector3(0.01f, 0.13f, 0.36f), 0.003f);
-            Label(c, "Placa_Voltar", "VOLTAR", new Vector3(0.007f, 1.22f, -0.09f), Quaternion.Euler(0, -90f, 0), 0.3f,
+            // Os textos ficam na face -X da placa (a mesma para onde o tampo dos botões se inclina), cada um sobre o seu botão.
+            Label(c, "Placa_Voltar", "VOLTAR", new Vector3(-0.007f, 1.22f, -0.09f), Quaternion.Euler(0, 90f, 0), 0.3f,
                 new Color(1f, 0.82f, 0.2f), new Vector2(0.17f, 0.11f));
-            Label(c, "Placa_Texto", "ENVIAR\nMOTOR", new Vector3(0.007f, 1.22f, 0.08f), Quaternion.Euler(0, -90f, 0), 0.28f,
+            Label(c, "Placa_Texto", "ENVIAR\nMOTOR", new Vector3(-0.007f, 1.22f, 0.08f), Quaternion.Euler(0, 90f, 0), 0.28f,
                 new Color(0.3f, 1f, 0.45f), new Vector2(0.17f, 0.11f));
         }
 

@@ -94,10 +94,18 @@ namespace WEG.W22
         public float approvedMin = 7f;
         public float excellentGradeMin = 9f;
 
+        [Header("Reinício")]
+        [Tooltip("Ao reiniciar só o motor atual. Verdadeiro: os erros de ordem e de local já cometidos neste motor continuam descontando (como no botão VOLTAR). Falso: os erros deste motor são zerados (e devolvidos à pontuação) e a contagem de tempo do motor recomeça. O cronômetro geral continua correndo nos dois casos.")]
+        public bool restartMotorKeepsPenalties = true;
+
         [Header("Física")]
         [Tooltip("Peça solta abaixo desta altura (m) volta ao lugar depois do atraso.")]
         public float respawnBelowY = 0.12f;
         public float respawnDelay = 2.5f;
+        [Tooltip("Chão (m): a peça na mão não passa daqui para baixo. As paredes continuam atravessáveis na mão.")]
+        public float heldFloorY = 0f;
+        [Tooltip("Teto (m): a peça na mão não passa daqui para cima (sala de 3,6 m, ver W22WorkshopGenerator).")]
+        public float heldCeilingY = 3.6f;
 
         [Header("Materiais")]
         [Tooltip("Pintura padrão das peças (trocada pela cor do pedido).")]
