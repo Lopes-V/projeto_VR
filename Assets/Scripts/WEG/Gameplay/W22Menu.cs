@@ -265,7 +265,7 @@ namespace WEG.W22
                     "<color=#6CC8FF>Analógico da mão que segura</color> aproxima, afasta e gira a peça.\n\n" +
                     "Ande e vire com o corpo. Use o painel de etapas para avançar, voltar e consultar as instruções.")
             };
-            ui.ShowPanel("Comandos dos controles", tabs, null, "Voltar ao menu", Open);
+            ui.ShowControlGuide("Comandos dos controles", Open);
         }
 
         /// <summary>Liga ou desliga o teletransporte e avisa. O menu continua aberto para mostrar o novo estado.</summary>
