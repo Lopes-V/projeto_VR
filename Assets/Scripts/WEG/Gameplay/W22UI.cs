@@ -304,12 +304,12 @@ namespace WEG.W22
             image.raycastTarget = false;
             SetCentered(image.rectTransform, new Vector2(0, -8), new Vector2(620, 349));
 
-            Callout(rt, "META / MENU\nreposicionar", new Vector2(-390, 132), new Vector2(-170, 112), 116);
-            Callout(rt, "ANALOGICO\nteleporte", new Vector2(-415, 32), new Vector2(-205, 28), 112);
-            Callout(rt, "GATILHO\npegar", new Vector2(-328, -146), new Vector2(-185, -108), 96);
-            Callout(rt, "A + B\nmenu", new Vector2(390, 132), new Vector2(170, 110), 82);
-            Callout(rt, "ANALOGICO\nmovimento", new Vector2(415, 32), new Vector2(205, 28), 122);
-            Callout(rt, "GATILHO / GRIP\npegar / ativar", new Vector2(330, -146), new Vector2(185, -108), 128);
+            Callout(rt, "META / MENU\nreposicionar", new Vector2(-390, 112), new Vector2(-170, 34), 116);
+            Callout(rt, "ANALOGICO\nteleporte", new Vector2(-415, 46), new Vector2(-170, 82), 112);
+            Callout(rt, "GATILHO\npegar", new Vector2(-328, -146), new Vector2(-102, -18), 96);
+            Callout(rt, "A + B\nmenu", new Vector2(390, 112), new Vector2(170, 52), 82);
+            Callout(rt, "ANALOGICO\nmovimento", new Vector2(415, 46), new Vector2(170, 82), 122);
+            Callout(rt, "GATILHO / GRIP\npegar / ativar", new Vector2(330, -146), new Vector2(102, -18), 128);
             controlGuide.SetActive(false);
         }
 
@@ -394,6 +394,8 @@ namespace WEG.W22
             var delta = labelPos - target;
             var line = NewImage("Linha", parent, new Color(0.65f, 0.82f, 0.94f, 0.9f));
             SetCentered(line.rectTransform, (labelPos + target) * 0.5f, new Vector2(delta.magnitude, 2f), Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg);
+            var cover = NewImage("Fundo_Legenda", parent, new Color(0.08f, 0.10f, 0.13f, 1f));
+            SetCentered(cover.rectTransform, labelPos, new Vector2(width + 10f, 46f));
             var text = NewText("Legenda", parent, label, 15, TextMain, TextAlignmentOptions.Center);
             text.enableAutoSizing = true;
             text.fontSizeMin = 11;
