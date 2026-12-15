@@ -19,7 +19,8 @@ namespace WEG.W22
         public float panelTilt = 8f;
         [Tooltip("O painel aparece à frente de onde o usuário está olhando (bancada ou linha).")]
         public bool panelInFrontOfUser = true;
-        public float panelDistance = 0.95f;
+        [Tooltip("Distância (m) do painel interativo à frente da cabeça. Deve ficar antes do motor para não ser encoberto por ele.")]
+        public float panelDistance = 0.55f;
         [Tooltip("Distância (m) à frente da cabeça em que o menu (A + B do controle direito) abre.")]
         public float menuDistance = 0.8f;
         public float menuTilt = 8f;
@@ -66,6 +67,7 @@ namespace WEG.W22
 
         public bool PanelOpen => panel != null && panel.activeSelf;
         public bool MenuOpen => menu != null && menu.activeSelf;
+        public bool AnyInteractiveUiOpen => PanelOpen || MenuOpen;
 
         /// <summary>Painel ou menu aberto: o cronômetro pode pausar e ENVIAR, VOLTAR e a parafusadeira ficam bloqueados.</summary>
         public bool Blocking => PanelOpen || MenuOpen;
@@ -293,6 +295,15 @@ namespace WEG.W22
         {
             if (PanelOpen) PlacePanel();
             if (MenuOpen) PlaceMenu();
+        }
+
+        /// <summary>
+        /// Mantem o painel aberto na frente da cabeca enquanto o botao Meta e segurado.
+        /// Ao soltar, a ultima posicao permanece fixa no mundo.
+        /// </summary>
+        public void RedirectOpenUi()
+        {
+            Reposition();
         }
 
         public void HidePanel()

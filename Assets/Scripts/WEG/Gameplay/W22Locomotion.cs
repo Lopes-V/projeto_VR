@@ -406,7 +406,11 @@ namespace WEG.W22
             // Botão de menu (☰) do controle esquerdo também recentraliza.
             var leftDev = InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);
             bool menu = leftDev.isValid && leftDev.TryGetFeatureValue(CommonUsages.menuButton, out bool m) && m;
-            if (menu && !menuWasPressed) recenterPending = true;
+            if (menu)
+            {
+                if (ui != null && ui.AnyInteractiveUiOpen) ui.RedirectOpenUi();
+                else if (!menuWasPressed) recenterPending = true;
+            }
             menuWasPressed = menu;
 
             if (recenterPending)
