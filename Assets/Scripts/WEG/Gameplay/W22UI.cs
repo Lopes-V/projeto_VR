@@ -263,6 +263,13 @@ namespace WEG.W22
 
         void BuildControlGuide(RectTransform parent)
         {
+            var reference = Resources.Load<Texture2D>("WEG/QuestControllers_Cutout");
+            if (reference != null)
+            {
+                BuildReferenceControlGuide(parent, reference);
+                return;
+            }
+
             var go = new GameObject("Guia_Controles", typeof(RectTransform));
             go.transform.SetParent(parent, false);
             var rt = go.GetComponent<RectTransform>();
@@ -278,6 +285,31 @@ namespace WEG.W22
             right.SetParent(rt, false);
             Anchor(right, new Vector2(0.5f, 0), new Vector2(1, 1), new Vector2(8, 0), Vector2.zero);
             BuildControlCard(right, false);
+            controlGuide.SetActive(false);
+        }
+
+        void BuildReferenceControlGuide(RectTransform parent, Texture2D texture)
+        {
+            var go = new GameObject("Guia_Controles", typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var rt = go.GetComponent<RectTransform>();
+            Anchor(rt, Vector2.zero, Vector2.one, new Vector2(24, 106), new Vector2(-24, -112));
+            controlGuide = go;
+
+            var bg = NewImage("Fundo_Controles", rt, new Color(0.08f, 0.10f, 0.13f, 0.96f));
+            Stretch(bg.rectTransform, 0, 0, 0, 0);
+            var image = NewImage("Controles_MetaQuest", rt, Color.white);
+            image.sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(0.5f, 0.5f), 100f);
+            image.preserveAspect = true;
+            image.raycastTarget = false;
+            SetCentered(image.rectTransform, new Vector2(0, -8), new Vector2(620, 349));
+
+            Callout(rt, "META / MENU\nreposicionar", new Vector2(-390, 132), new Vector2(-170, 112), 116);
+            Callout(rt, "ANALOGICO\nteleporte", new Vector2(-415, 32), new Vector2(-205, 28), 112);
+            Callout(rt, "GATILHO\npegar", new Vector2(-328, -146), new Vector2(-185, -108), 96);
+            Callout(rt, "A + B\nmenu", new Vector2(390, 132), new Vector2(170, 110), 82);
+            Callout(rt, "ANALOGICO\nmovimento", new Vector2(415, 32), new Vector2(205, 28), 122);
+            Callout(rt, "GATILHO / GRIP\npegar / ativar", new Vector2(330, -146), new Vector2(185, -108), 128);
             controlGuide.SetActive(false);
         }
 
