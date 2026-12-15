@@ -23,6 +23,8 @@ namespace WEG.W22
         [Tooltip("Distância (m) à frente da cabeça em que o menu (A + B do controle direito) abre.")]
         public float menuDistance = 0.8f;
         public float menuTilt = 8f;
+        [Tooltip("Deslocamento vertical adicional (m) aplicado ao painel de início/dificuldade e ao menu de pausa.")]
+        public float uiVerticalOffset = 0.25f;
 
         static readonly Color PanelBg = new Color(0.07f, 0.09f, 0.12f, 0.96f);
         static readonly Color Accent = new Color(0.18f, 0.35f, 0.47f, 1f); // azul RAL 5009 clareado
@@ -303,7 +305,7 @@ namespace WEG.W22
             var rt = panel.GetComponent<RectTransform>();
             if (!panelInFrontOfUser || head == null)
             {
-                rt.position = panelPosition;
+                rt.position = panelPosition + Vector3.up * uiVerticalOffset;
                 rt.rotation = Quaternion.Euler(panelTilt, 0, 0);
                 return;
             }
@@ -311,7 +313,7 @@ namespace WEG.W22
             if (fwd.sqrMagnitude < 1e-4f) fwd = Vector3.forward;
             fwd.Normalize();
             var pos = head.position + fwd * panelDistance;
-            pos.y = Mathf.Max(1.0f, head.position.y - 0.12f);
+            pos.y = Mathf.Max(1.0f, head.position.y - 0.12f + uiVerticalOffset);
             rt.position = pos;
             rt.rotation = Quaternion.LookRotation(fwd, Vector3.up) * Quaternion.Euler(panelTilt, 0, 0);
         }
@@ -409,14 +411,14 @@ namespace WEG.W22
         {
             if (head == null)
             {
-                menuRt.SetPositionAndRotation(panelPosition, Quaternion.Euler(menuTilt, 0, 0));
+                menuRt.SetPositionAndRotation(panelPosition + Vector3.up * uiVerticalOffset, Quaternion.Euler(menuTilt, 0, 0));
                 return;
             }
             var fwd = Vector3.ProjectOnPlane(head.forward, Vector3.up);
             if (fwd.sqrMagnitude < 1e-4f) fwd = Vector3.forward;
             fwd.Normalize();
             var pos = head.position + fwd * menuDistance;
-            pos.y = Mathf.Max(1.0f, head.position.y - 0.1f);
+            pos.y = Mathf.Max(1.0f, head.position.y - 0.1f + uiVerticalOffset);
             menuRt.SetPositionAndRotation(pos, Quaternion.LookRotation(fwd, Vector3.up) * Quaternion.Euler(menuTilt, 0, 0));
         }
 
