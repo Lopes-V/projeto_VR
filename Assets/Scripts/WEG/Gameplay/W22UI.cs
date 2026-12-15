@@ -43,6 +43,7 @@ namespace WEG.W22
 
         GameObject panel;
         TextMeshProUGUI panelTitle, panelBody;
+        GameObject controlGuide;
         readonly List<Button> tabButtons = new List<Button>();
         readonly List<string> tabContents = new List<string>();
         Button primaryButton, secondaryButton;
@@ -201,6 +202,7 @@ namespace WEG.W22
             panelBody.fontSizeMin = 22;
             panelBody.fontSizeMax = 32;
             Anchor(panelBody.rectTransform, new Vector2(0, 0), new Vector2(1, 1), new Vector2(40, 110), new Vector2(-40, -170));
+            BuildControlGuide(rt);
 
             primaryButton = NewButton("Botao_Principal", rt, "Continuar", 32, Accent);
             Anchor((RectTransform)primaryButton.transform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-340, 28), new Vector2(-40, 92));
@@ -259,10 +261,176 @@ namespace WEG.W22
             onChoice = onChosen;
         }
 
+        void BuildControlGuide(RectTransform parent)
+        {
+            var reference = Resources.Load<Texture2D>("WEG/QuestControllers_Cutout");
+            if (reference != null)
+            {
+                BuildReferenceControlGuide(parent, reference);
+                return;
+            }
+
+            var go = new GameObject("Guia_Controles", typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var rt = go.GetComponent<RectTransform>();
+            Anchor(rt, Vector2.zero, Vector2.one, new Vector2(24, 106), new Vector2(-24, -112));
+            controlGuide = go;
+
+            var left = new GameObject("Controle_Esquerdo", typeof(RectTransform)).GetComponent<RectTransform>();
+            left.SetParent(rt, false);
+            Anchor(left, new Vector2(0, 0), new Vector2(0.5f, 1), Vector2.zero, new Vector2(-8, 0));
+            BuildControlCard(left, true);
+
+            var right = new GameObject("Controle_Direito", typeof(RectTransform)).GetComponent<RectTransform>();
+            right.SetParent(rt, false);
+            Anchor(right, new Vector2(0.5f, 0), new Vector2(1, 1), new Vector2(8, 0), Vector2.zero);
+            BuildControlCard(right, false);
+            controlGuide.SetActive(false);
+        }
+
+        void BuildReferenceControlGuide(RectTransform parent, Texture2D texture)
+        {
+            var go = new GameObject("Guia_Controles", typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var rt = go.GetComponent<RectTransform>();
+            Anchor(rt, Vector2.zero, Vector2.one, new Vector2(24, 106), new Vector2(-24, -112));
+            controlGuide = go;
+
+            var bg = NewImage("Fundo_Controles", rt, new Color(0.08f, 0.10f, 0.13f, 0.96f));
+            Stretch(bg.rectTransform, 0, 0, 0, 0);
+            var image = NewImage("Controles_MetaQuest", rt, Color.white);
+            image.sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(0.5f, 0.5f), 100f);
+            image.preserveAspect = true;
+            image.raycastTarget = false;
+            SetCentered(image.rectTransform, new Vector2(0, -8), new Vector2(620, 349));
+
+            RoutedCallout(rt, "ANALOGICO\nteleporte", new Vector2(-415, 112), new Vector2(-170, 82), -300f, 112);
+            RoutedCallout(rt, "META / MENU\nreposicionar", new Vector2(-390, 46), new Vector2(-170, 34), -250f, 116);
+            RoutedCallout(rt, "GATILHO\npegar", new Vector2(-328, -146), new Vector2(-58, 112), -20f, 96);
+            RoutedCallout(rt, "ANALOGICO\nmovimento", new Vector2(415, 112), new Vector2(170, 82), 300f, 122);
+            RoutedCallout(rt, "A + B\nmenu", new Vector2(390, 46), new Vector2(170, 52), 250f, 82);
+            RoutedCallout(rt, "GATILHO\npegar", new Vector2(315, -146), new Vector2(58, 112), 20f, 96);
+            RoutedCallout(rt, "GRIP\nativar / usar\nparafusadeira", new Vector2(405, -70), new Vector2(100, -10), 315f, 138);
+            controlGuide.SetActive(false);
+        }
+
+        void BuildControlCard(RectTransform card, bool left)
+        {
+            var bg = NewImage(left ? "Fundo_Esquerdo" : "Fundo_Direito", card, new Color(0.10f, 0.13f, 0.17f, 0.96f));
+            Stretch(bg.rectTransform, 0, 0, 0, 0);
+
+            var title = NewText(left ? "Titulo_Esquerdo" : "Titulo_Direito", card,
+                left ? "CONTROLE ESQUERDO" : "CONTROLE DIREITO", 20, TextMain, TextAlignmentOptions.Center);
+            title.fontStyle = FontStyles.Bold;
+            Anchor(title.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(8, -34), new Vector2(-8, -8));
+
+            Vector2 c = new Vector2(215, -12);
+            DrawController(card, c, left);
+            if (left)
+            {
+                Callout(card, "META / MENU\nreposicionar", new Vector2(82, 120), c + new Vector2(0, 68), 126);
+                Callout(card, "ANALOGICO\nteleporte", new Vector2(-96, 56), c + new Vector2(-32, 20), 112);
+                Callout(card, "GATILHO\npegar", new Vector2(-102, -92), c + new Vector2(-37, 52), 108);
+                Callout(card, "GRIP\nparafusadeira", new Vector2(96, -94), c + new Vector2(38, 40), 124);
+            }
+            else
+            {
+                Callout(card, "A + B\nmenu", new Vector2(92, 116), c + new Vector2(32, 30), 92);
+                Callout(card, "ANALOGICO\nmovimento", new Vector2(-102, 52), c + new Vector2(-32, 20), 120);
+                Callout(card, "GATILHO\npegar", new Vector2(-100, -92), c + new Vector2(-37, 52), 108);
+                Callout(card, "GRIP\nativar", new Vector2(100, -92), c + new Vector2(38, 40), 94);
+            }
+        }
+
+        static void SetCentered(RectTransform rt, Vector2 pos, Vector2 size, float angle = 0f)
+        {
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = size;
+            rt.anchoredPosition = pos;
+            rt.localRotation = Quaternion.Euler(0, 0, angle);
+        }
+
+        void DrawController(Transform parent, Vector2 center, bool left)
+        {
+            var shadow = NewImage("Sombra", parent, new Color(0f, 0f, 0f, 0.35f));
+            SetCentered(shadow.rectTransform, center + new Vector2(0, -5), new Vector2(92, 174));
+            var body = NewImage("Corpo", parent, new Color(0.22f, 0.25f, 0.29f, 1f));
+            SetCentered(body.rectTransform, center, new Vector2(84, 166));
+            var top = NewImage("Topo", parent, new Color(0.31f, 0.35f, 0.40f, 1f));
+            SetCentered(top.rectTransform, center + new Vector2(0, 62), new Vector2(58, 28));
+            var gripL = NewImage("Empunhadura_L", parent, new Color(0.17f, 0.19f, 0.22f, 1f));
+            SetCentered(gripL.rectTransform, center + new Vector2(-38, -42), new Vector2(28, 88), 12f);
+            var gripR = NewImage("Empunhadura_R", parent, new Color(0.17f, 0.19f, 0.22f, 1f));
+            SetCentered(gripR.rectTransform, center + new Vector2(38, -42), new Vector2(28, 88), -12f);
+            Mark(parent, "L", center + new Vector2(-26, 28), new Color(0.11f, 0.14f, 0.17f, 1f));
+            Mark(parent, "R", center + new Vector2(26, 28), new Color(0.11f, 0.14f, 0.17f, 1f));
+            Mark(parent, "MENU", center + new Vector2(0, 48), new Color(0.11f, 0.14f, 0.17f, 1f), 18f, 34f);
+
+            if (left)
+            {
+                Mark(parent, "+", center + new Vector2(-25, -3), new Color(0.15f, 0.18f, 0.21f, 1f));
+                Mark(parent, "", center + new Vector2(25, -3), new Color(0.15f, 0.18f, 0.21f, 1f));
+            }
+            else
+            {
+                Mark(parent, "Y", center + new Vector2(24, 8), new Color(0.22f, 0.55f, 0.78f, 1f), 18f, 24f);
+                Mark(parent, "B", center + new Vector2(34, -12), new Color(0.73f, 0.25f, 0.62f, 1f), 18f, 24f);
+                Mark(parent, "A", center + new Vector2(16, -28), new Color(0.24f, 0.72f, 0.55f, 1f), 18f, 24f);
+                Mark(parent, "X", center + new Vector2(8, -10), new Color(0.35f, 0.48f, 0.78f, 1f), 18f, 24f);
+            }
+        }
+
+        void Mark(Transform parent, string label, Vector2 pos, Color color, float font = 16f, float size = 22f)
+        {
+            var mark = NewImage("Comando", parent, color);
+            SetCentered(mark.rectTransform, pos, new Vector2(size, size));
+            if (string.IsNullOrEmpty(label)) return;
+            var text = NewText("Rotulo", mark.transform, label, font, TextMain, TextAlignmentOptions.Center);
+            Stretch(text.rectTransform, 0, 0, 0, 0);
+        }
+
+        void Callout(Transform parent, string label, Vector2 labelPos, Vector2 target, float width)
+        {
+            DrawGuideLine(parent, target, labelPos);
+            var cover = NewImage("Fundo_Legenda", parent, new Color(0.08f, 0.10f, 0.13f, 1f));
+            SetCentered(cover.rectTransform, labelPos, new Vector2(width + 10f, 58f));
+            var text = NewText("Legenda", parent, label, 15, TextMain, TextAlignmentOptions.Center);
+            text.enableAutoSizing = true;
+            text.fontSizeMin = 11;
+            text.fontSizeMax = 15;
+            SetCentered(text.rectTransform, labelPos, new Vector2(width, 42));
+        }
+
+        void RoutedCallout(Transform parent, string label, Vector2 labelPos, Vector2 target, float corridorX, float width)
+        {
+            var first = new Vector2(corridorX, target.y);
+            var second = new Vector2(corridorX, labelPos.y);
+            DrawGuideLine(parent, target, first);
+            DrawGuideLine(parent, first, second);
+            DrawGuideLine(parent, second, labelPos);
+            var cover = NewImage("Fundo_Legenda", parent, new Color(0.08f, 0.10f, 0.13f, 1f));
+            SetCentered(cover.rectTransform, labelPos, new Vector2(width + 10f, 58f));
+            var text = NewText("Legenda", parent, label, 15, TextMain, TextAlignmentOptions.Center);
+            text.enableAutoSizing = true;
+            text.fontSizeMin = 11;
+            text.fontSizeMax = 15;
+            SetCentered(text.rectTransform, labelPos, new Vector2(width, 52));
+        }
+
+        void DrawGuideLine(Transform parent, Vector2 from, Vector2 to)
+        {
+            var delta = to - from;
+            var line = NewImage("Linha", parent, new Color(0.65f, 0.82f, 0.94f, 0.9f));
+            SetCentered(line.rectTransform, (from + to) * 0.5f, new Vector2(delta.magnitude, 2f), Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg);
+        }
+
         public void ShowPanel(string title, IList<KeyValuePair<string, string>> tabs, string body, string buttonLabel, Action onButton,
             string secondaryText = null, Action onSecondaryButton = null)
         {
             PlacePanel();
+            if (controlGuide != null) controlGuide.SetActive(false);
+            panelBody.gameObject.SetActive(true);
             foreach (var cb in choiceButtons) cb.gameObject.SetActive(false);
             onChoice = null;
             primaryButton.gameObject.SetActive(true);
@@ -287,6 +455,23 @@ namespace WEG.W22
             else panelBody.text = body;
             primaryLabel.text = buttonLabel;
             onPrimary = onButton;
+            panel.SetActive(true);
+        }
+
+        /// <summary>Abre a ilustraÃ§Ã£o esquemÃ¡tica dos dois controles e seus comandos.</summary>
+        public void ShowControlGuide(string title, Action onBack)
+        {
+            PlacePanel();
+            foreach (var cb in choiceButtons) cb.gameObject.SetActive(false);
+            for (int i = 0; i < tabButtons.Count; i++) tabButtons[i].gameObject.SetActive(false);
+            panelBody.gameObject.SetActive(false);
+            controlGuide.SetActive(true);
+            primaryButton.gameObject.SetActive(true);
+            secondaryButton.gameObject.SetActive(false);
+            panelTitle.text = title;
+            primaryLabel.text = "Voltar ao menu";
+            onPrimary = onBack;
+            onSecondary = null;
             panel.SetActive(true);
         }
 

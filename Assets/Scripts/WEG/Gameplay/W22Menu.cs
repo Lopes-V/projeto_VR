@@ -169,6 +169,7 @@ namespace WEG.W22
                     bool teleport = hasLoco && loco.TeleportEnabled;
                     labels.Add("Reiniciar montagem"); itemEnabled.Add(true);
                     labels.Add(teleport ? "Desabilitar teletransporte" : "Habilitar teletransporte"); itemEnabled.Add(hasLoco);
+                    labels.Add("Comandos dos controles"); itemEnabled.Add(true);
                     labels.Add("Fechar menu"); itemEnabled.Add(true);
                     string state = !hasLoco ? TeleportMissingText : teleport ? TeleportOnText : TeleportOffText;
                     ui.ShowMenu("Menu", state, labels, itemEnabled, pickCallback);
@@ -212,6 +213,7 @@ namespace WEG.W22
                 case Page.Main:
                     if (index == 0) Go(Page.Restart);
                     else if (index == 1) ToggleTeleport();
+                    else if (index == 2) ShowControls();
                     else CloseMenu();
                     break;
                 case Page.Restart:
@@ -232,6 +234,38 @@ namespace WEG.W22
                     else Go(Page.Restart);
                     break;
             }
+        }
+
+        void ShowControls()
+        {
+            if (!Ready) return;
+            CloseMenu();
+            var tabs = new List<KeyValuePair<string, string>>
+            {
+                new KeyValuePair<string, string>("Esquerdo",
+                    "<b>CONTROLE ESQUERDO</b>\n\n" +
+                    "<color=#6CC8FF>Analógico</color>\n" +
+                    "Mire o teletransporte quando ele estiver ligado. Empurre para frente e solte para teletransportar.\n\n" +
+                    "<color=#6CC8FF>Botão Meta / Menu</color>\n" +
+                    "Segure para reposicionar este painel ou o menu A+B na frente da sua cabeça. Solte para fixar.\n\n" +
+                    "<color=#6CC8FF>Gatilho</color>\n" +
+                    "Pegar e soltar peças."),
+                new KeyValuePair<string, string>("Direito",
+                    "<b>CONTROLE DIREITO</b>\n\n" +
+                    "<color=#6CC8FF>A + B juntos</color>\n" +
+                    "Abrir ou fechar o menu de pausa.\n\n" +
+                    "<color=#6CC8FF>Gatilho</color>\n" +
+                    "Pegar e soltar peças.\n\n" +
+                    "<color=#6CC8FF>Botão lateral (Grip)</color>\n" +
+                    "Ativar a parafusadeira e, ao segurar uma peça, inclinar/ajustar."),
+                new KeyValuePair<string, string>("Movimento",
+                    "<b>MOVIMENTO E INTERAÇÃO</b>\n\n" +
+                    "<color=#6CC8FF>Gatilho</color> pega a peça.\n" +
+                    "<color=#6CC8FF>Grip</color> ativa a ferramenta.\n" +
+                    "<color=#6CC8FF>Analógico da mão que segura</color> aproxima, afasta e gira a peça.\n\n" +
+                    "Ande e vire com o corpo. Use o painel de etapas para avançar, voltar e consultar as instruções.")
+            };
+            ui.ShowControlGuide("Comandos dos controles", Open);
         }
 
         /// <summary>Liga ou desliga o teletransporte e avisa. O menu continua aberto para mostrar o novo estado.</summary>
