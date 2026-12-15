@@ -304,12 +304,13 @@ namespace WEG.W22
             image.raycastTarget = false;
             SetCentered(image.rectTransform, new Vector2(0, -8), new Vector2(620, 349));
 
-            Callout(rt, "META / MENU\nreposicionar", new Vector2(-390, 112), new Vector2(-170, 34), 116);
-            Callout(rt, "ANALOGICO\nteleporte", new Vector2(-415, 46), new Vector2(-170, 82), 112);
-            Callout(rt, "GATILHO\npegar", new Vector2(-328, -146), new Vector2(-102, -18), 96);
-            Callout(rt, "A + B\nmenu", new Vector2(390, 112), new Vector2(170, 52), 82);
-            Callout(rt, "ANALOGICO\nmovimento", new Vector2(415, 46), new Vector2(170, 82), 122);
-            Callout(rt, "GATILHO / GRIP\npegar / ativar", new Vector2(330, -146), new Vector2(102, -18), 128);
+            RoutedCallout(rt, "ANALOGICO\nteleporte", new Vector2(-415, 112), new Vector2(-170, 82), -300f, 112);
+            RoutedCallout(rt, "META / MENU\nreposicionar", new Vector2(-390, 46), new Vector2(-170, 34), -250f, 116);
+            RoutedCallout(rt, "GATILHO\npegar", new Vector2(-328, -146), new Vector2(-102, -18), -210f, 96);
+            RoutedCallout(rt, "ANALOGICO\nmovimento", new Vector2(415, 112), new Vector2(170, 82), 300f, 122);
+            RoutedCallout(rt, "A + B\nmenu", new Vector2(390, 46), new Vector2(170, 52), 250f, 82);
+            RoutedCallout(rt, "GATILHO\npegar", new Vector2(315, -146), new Vector2(102, -18), 115f, 96);
+            RoutedCallout(rt, "GRIP\nativar / usar\nparafusadeira", new Vector2(405, -70), new Vector2(125, -92), 315f, 138);
             controlGuide.SetActive(false);
         }
 
@@ -391,16 +392,37 @@ namespace WEG.W22
 
         void Callout(Transform parent, string label, Vector2 labelPos, Vector2 target, float width)
         {
-            var delta = labelPos - target;
-            var line = NewImage("Linha", parent, new Color(0.65f, 0.82f, 0.94f, 0.9f));
-            SetCentered(line.rectTransform, (labelPos + target) * 0.5f, new Vector2(delta.magnitude, 2f), Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg);
+            DrawGuideLine(parent, target, labelPos);
             var cover = NewImage("Fundo_Legenda", parent, new Color(0.08f, 0.10f, 0.13f, 1f));
-            SetCentered(cover.rectTransform, labelPos, new Vector2(width + 10f, 46f));
+            SetCentered(cover.rectTransform, labelPos, new Vector2(width + 10f, 58f));
             var text = NewText("Legenda", parent, label, 15, TextMain, TextAlignmentOptions.Center);
             text.enableAutoSizing = true;
             text.fontSizeMin = 11;
             text.fontSizeMax = 15;
             SetCentered(text.rectTransform, labelPos, new Vector2(width, 42));
+        }
+
+        void RoutedCallout(Transform parent, string label, Vector2 labelPos, Vector2 target, float corridorX, float width)
+        {
+            var first = new Vector2(corridorX, target.y);
+            var second = new Vector2(corridorX, labelPos.y);
+            DrawGuideLine(parent, target, first);
+            DrawGuideLine(parent, first, second);
+            DrawGuideLine(parent, second, labelPos);
+            var cover = NewImage("Fundo_Legenda", parent, new Color(0.08f, 0.10f, 0.13f, 1f));
+            SetCentered(cover.rectTransform, labelPos, new Vector2(width + 10f, 58f));
+            var text = NewText("Legenda", parent, label, 15, TextMain, TextAlignmentOptions.Center);
+            text.enableAutoSizing = true;
+            text.fontSizeMin = 11;
+            text.fontSizeMax = 15;
+            SetCentered(text.rectTransform, labelPos, new Vector2(width, 52));
+        }
+
+        void DrawGuideLine(Transform parent, Vector2 from, Vector2 to)
+        {
+            var delta = to - from;
+            var line = NewImage("Linha", parent, new Color(0.65f, 0.82f, 0.94f, 0.9f));
+            SetCentered(line.rectTransform, (from + to) * 0.5f, new Vector2(delta.magnitude, 2f), Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg);
         }
 
         public void ShowPanel(string title, IList<KeyValuePair<string, string>> tabs, string body, string buttonLabel, Action onButton,
