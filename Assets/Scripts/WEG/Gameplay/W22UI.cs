@@ -306,11 +306,11 @@ namespace WEG.W22
 
             RoutedCallout(rt, "ANALOGICO\nteleporte", new Vector2(-415, 112), new Vector2(-170, 82), -300f, 112);
             RoutedCallout(rt, "META / MENU\nreposicionar", new Vector2(-390, 46), new Vector2(-170, 34), -250f, 116);
-            RoutedCallout(rt, "GATILHO\npegar", new Vector2(-328, -146), new Vector2(-102, -18), -210f, 96);
+            RoutedCallout(rt, "GATILHO\npegar", new Vector2(-328, -146), new Vector2(-58, 112), -40f, 96);
             RoutedCallout(rt, "ANALOGICO\nmovimento", new Vector2(415, 112), new Vector2(170, 82), 300f, 122);
             RoutedCallout(rt, "A + B\nmenu", new Vector2(390, 46), new Vector2(170, 52), 250f, 82);
-            RoutedCallout(rt, "GATILHO\npegar", new Vector2(315, -146), new Vector2(102, -18), 115f, 96);
-            RoutedCallout(rt, "GRIP\nativar / usar\nparafusadeira", new Vector2(405, -70), new Vector2(125, -92), 315f, 138);
+            RoutedCallout(rt, "GATILHO\npegar", new Vector2(315, -146), new Vector2(58, 112), 40f, 96);
+            RoutedCallout(rt, "GRIP\nativar / usar\nparafusadeira", new Vector2(405, -70), new Vector2(100, -10), 315f, 138);
             controlGuide.SetActive(false);
         }
 
